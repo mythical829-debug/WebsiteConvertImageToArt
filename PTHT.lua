@@ -687,21 +687,6 @@ function TelePath(tx, ty, triggerRange)
         return
     end
     KickPauseGate()
-    local player = GetLocal()
-    if player and player.pos then
-        local px = math.floor(player.pos.x / 32)
-        local py = math.floor(player.pos.y / 32)
-        local distance = math.abs(px - tx) + math.abs(py - ty)
-        if distance <= 10 then
-            ShortDelay     = true
-            DelayShortPath = 0
-        else
-            ShortDelay = false
-        end
-    end
-    if ShortDelay and not CheckTreeHarvest then
-        return GoPath(nil, nil, nil, tx, ty)
-    end
     local pl = GetLocal()
     if not pl or not pl.pos then
         LogToConsole("[TelePath] no local pos, fallback to original")
@@ -735,7 +720,7 @@ function TelePath(tx, ty, triggerRange)
             ny = cy + sign(dy) * step
         end
         gOgOPath(nx, ny)
-        Sleep(ShortDelay and DelayShortPath or DelayPath)
+        Sleep(DelayPath)
         local tryCount = 0
         local sampai   = false
         while tryCount < TELEPATH_TRY_PER_STEP and InWorld() and not StopRequested do
