@@ -53,10 +53,8 @@ ColorDone       = 16766720
 RemoteMagID     = RemoteMagID     or 5640
 RemoteMaxRetry  = RemoteMaxRetry  or 10
 KickHoldSeconds = KickHoldSeconds or 8
-SafeWalkSeconds = SafeWalkSeconds or 60
 Missed          = Missed          or 0
 KickPauseUntil  = KickPauseUntil  or 0
-SafeWalkUntil   = SafeWalkUntil   or 0
 WasInWorld      = WasInWorld      or false
 DisconnectSent  = DisconnectSent  or false
 DisconnectTimer = DisconnectTimer or nil
@@ -231,8 +229,7 @@ function HandleKickSensor(msg)
     PauseAfterKick = true
     KickPause      = true
     KickPauseUntil = now + math.max(1, tonumber(KickHoldSeconds) or 8)
-    SafeWalkUntil  = now + math.max(0, tonumber(SafeWalkSeconds) or 60)
-    LogToConsole("`4[MythicalFist] `1Kick detected! Holding " .. tostring(KickHoldSeconds) .. "s, safe walk " .. tostring(SafeWalkSeconds) .. "s | Ping: `2" .. ping .. "ms")
+    LogToConsole("`4[MythicalFist] `1Kick detected! Holding " .. tostring(KickHoldSeconds) .. "s | Ping: `2" .. ping .. "ms")
     SendKickWebhook(wname, ping, msg)
 end
 
@@ -249,9 +246,6 @@ function KickPauseGate()
     return true
 end
 
-function SafeWalkActive()
-    return (SafeWalkUntil or 0) > os.time()
-end
 
 function onvariant(var)
     if type(var) ~= "table" then return false end
@@ -552,7 +546,10 @@ function Scanning()
                     SendPacket(2, "action|respawn\n")
                     Sleep(3000)
                 else
-                    if not TelePath(199, PlantY) then return false end
+                    if not TelePath(199, PlantY) then
+                        Plant = true
+                        return false
+                    end
                 end
                 Sleep(DelayUWS)
                 Harvest = true
@@ -649,7 +646,7 @@ function MoveAboveAndWait(tx, ty, triggerRange, timeoutMs)
 end
 
 function GoPath(pType, state, value, x, y)
-    if not InWorld() then return end
+    if not InWorld() then return false end
     SendPacketRaw(false, {
         type  = pType, state = state, value = value,
         px    = x, py = y,
@@ -661,11 +658,12 @@ function GoPath(pType, state, value, x, y)
             SendVariantList({[0] = "OnSetPos", [1] = {x = x * 32, y = y * 32}}, me.netid)
         end
     end
+    return true
 end
 
 function gOgOPath(x, y)
-    GoPath(nil, nil, nil, x, y)
-    GoPath(3, 1, 0, x, y)
+    if not GoPath(nil, nil, nil, x, y) then return false end
+    return GoPath(3, 1, 0, x, y)
 end
 
 local _origFindPath = (type(FindPath) == "function") and FindPath or nil
@@ -677,8 +675,8 @@ local TELEPATH_STEP_SLEEP        = DelayLongPath
 local TELEPATH_TRY_PER_STEP      = 5
 local TELEPATH_MAX_STEPS         = 1000
 local TELEPATH_FALLBACK          = true
-local TELEPATH_NO_PROGRESS_LIMIT = 4
-local TELEPATH_STEP_SIZE         = 4
+local TELEPATH_NO_PROGRESS_LIMIT = 3
+local TELEPATH_STEP_SIZE         = 2
 
 local function sign(v)
     return (v > 0 and 1) or (v < 0 and -1) or 0
@@ -690,7 +688,9 @@ function TelePath(tx, ty, triggerRange)
         LogToConsole("[TelePath] not in world, fallback to original")
         return false
     end
+
     if not KickPauseGate() then return false end
+
     local player = GetLocal()
     if player and player.pos then
         local px = math.floor(player.pos.x / 32)
@@ -703,47 +703,59 @@ function TelePath(tx, ty, triggerRange)
             ShortDelay = false
         end
     end
-    if ShortDelay and not CheckTreeHarvest and not SafeWalkActive() then
-        GoPath(nil, nil, nil, tx, ty)
-        return true
+
+    if ShortDelay and not CheckTreeHarvest then
+        return GoPath(nil, nil, nil, tx, ty)
     end
+
     local pl = GetLocal()
     if not pl or not pl.pos then
         LogToConsole("[TelePath] no local pos, fallback to original")
-        if TELEPATH_FALLBACK and not SafeWalkActive() then _origFindPath(tx, ty, 520) end
+        if TELEPATH_FALLBACK then
+            _origFindPath(tx, ty, 520)
+            return true
+        end
         return false
     end
+
     local cx = pl.pos.x // 32
     local cy = pl.pos.y // 32
     if cx == tx and cy == ty then
+        DelayPath = 0
         return true
     end
-    local steps          = 0
+
+    local steps = 0
     local noProgressCount = 0
+
     local function loopDiizinkan(s)
         if TELEPATH_MAX_STEPS and TELEPATH_MAX_STEPS > 0 then
             return s < TELEPATH_MAX_STEPS
         end
         return true
     end
+
     while (cx ~= tx or cy ~= ty) and InWorld() and not StopRequested and loopDiizinkan(steps) do
         if not KickPauseGate() then return false end
+
         steps = steps + 1
         local dx = tx - cx
         local dy = ty - cy
         local nx, ny = cx, cy
-        local movementStep = SafeWalkActive() and 1 or TELEPATH_STEP_SIZE
+
         if math.abs(dx) >= math.abs(dy) then
-            local step = math.min(movementStep, math.abs(dx))
+            local step = math.min(TELEPATH_STEP_SIZE, math.abs(dx))
             nx = cx + sign(dx) * step
         else
-            local step = math.min(movementStep, math.abs(dy))
+            local step = math.min(TELEPATH_STEP_SIZE, math.abs(dy))
             ny = cy + sign(dy) * step
         end
-        gOgOPath(nx, ny)
+
+        if not gOgOPath(nx, ny) then return false end
         Sleep(ShortDelay and DelayShortPath or DelayPath)
+
         local tryCount = 0
-        local sampai   = false
+        local sampai = false
         while tryCount < TELEPATH_TRY_PER_STEP and InWorld() and not StopRequested do
             Sleep(TELEPATH_STEP_SLEEP)
             local pl2 = GetLocal()
@@ -753,15 +765,16 @@ function TelePath(tx, ty, triggerRange)
             end
             tryCount = tryCount + 1
         end
+
         if sampai then
-            cx, cy        = nx, ny
+            cx, cy = nx, ny
             noProgressCount = 0
         else
             local altBerhasil = false
             if nx ~= cx and cy ~= ty then
-                local altStep = math.min(movementStep, math.abs(ty - cy))
-                local altNy   = cy + sign(ty - cy) * altStep
-                gOgOPath(cx, altNy)
+                local altStep = math.min(TELEPATH_STEP_SIZE, math.abs(ty - cy))
+                local altNy = cy + sign(ty - cy) * altStep
+                if not gOgOPath(cx, altNy) then return false end
                 local try2 = 0
                 while try2 < TELEPATH_TRY_PER_STEP and InWorld() and not StopRequested do
                     Sleep(TELEPATH_STEP_SLEEP)
@@ -774,6 +787,7 @@ function TelePath(tx, ty, triggerRange)
                     try2 = try2 + 1
                 end
             end
+
             if altBerhasil then
                 noProgressCount = 0
             else
@@ -784,23 +798,33 @@ function TelePath(tx, ty, triggerRange)
                 ))
             end
         end
+
         if noProgressCount >= TELEPATH_NO_PROGRESS_LIMIT then
-            if TELEPATH_FALLBACK and not SafeWalkActive() then _origFindPath(tx, ty, 520) end
+            if TELEPATH_FALLBACK then
+                _origFindPath(tx, ty, 520)
+                return true
+            end
             return false
         end
+
         Sleep(10)
     end
+
     if cx ~= tx or cy ~= ty then
         if TELEPATH_MAX_STEPS > 0 and steps >= TELEPATH_MAX_STEPS then
             LogToConsole(string.format(
                 "[TelePath] max steps %d reached -> fallback at %d,%d",
                 TELEPATH_MAX_STEPS, tx, ty
             ))
-            if TELEPATH_FALLBACK and not SafeWalkActive() then _origFindPath(tx, ty, 520) end
-            return false
+            if TELEPATH_FALLBACK then
+                _origFindPath(tx, ty, 520)
+                return true
+            end
         end
+        return false
     end
-    return cx == tx and cy == ty
+
+    return true
 end
 
 function Loop()
@@ -1299,7 +1323,6 @@ function StartPTHT()
     Ghost         = false
     KickPause     = false
     KickPauseUntil = 0
-    SafeWalkUntil  = 0
     WasInWorld      = ConnectionAlive()
     DisconnectSent  = false
     DisconnectTimer = nil
