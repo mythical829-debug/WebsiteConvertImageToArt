@@ -675,8 +675,8 @@ local TELEPATH_STEP_SLEEP        = DelayLongPath
 local TELEPATH_TRY_PER_STEP      = 5
 local TELEPATH_MAX_STEPS         = 1000
 local TELEPATH_FALLBACK          = true
-local TELEPATH_NO_PROGRESS_LIMIT = 3
-local TELEPATH_STEP_SIZE         = 2
+local TELEPATH_NO_PROGRESS_LIMIT = 4
+local TELEPATH_STEP_SIZE         = 4
 
 local function sign(v)
     return (v > 0 and 1) or (v < 0 and -1) or 0
@@ -1018,7 +1018,7 @@ function SendInfoPTHT()
         local magTotal = type(Mag) == "table" and #Mag or 0
         local nowIdx   = tonumber(Now) or 1
         SendWebhook(WebhookUrl, string.format([[
-{"content":"%s","embeds":[{"title":"<a:bpurplecrown:1387188334123814932> 🌾 MythicalFist - PTHT Version 1.5 <a:bpurplecrown:1387188334123814932> ","color":%d,"image":{"url":"%s"},"fields":[
+{"content":"%s","embeds":[{"title":"<a:bpurplecrown:1387188334123814932> MythicalFist - PTHT Version 1.5 <a:bpurplecrown:1387188334123814932> ","color":%d,"image":{"url":"%s"},"fields":[
 {"name":"👤 Account","value":"%s","inline":false},
 {"name":"🌍 World","value":"%s","inline":false},
 {"name":"🌱 Magplant","value":"%d / %d","inline":false},
@@ -1733,7 +1733,7 @@ function PTHT_GUI()
         ImGui.Text("Recommended MissTree: 1000")
         local chMiss, newMiss = ImGui.InputInt("MissTree", MissTree or 1000)
         if chMiss then MissTree = math.max(0, newMiss) end
-        local chConsume, newConsume = ImGui.Checkbox("ConsumeLucky", ConsumeLucky == nil and false or ConsumeLucky)
+        local chConsume, newConsume = ImGui.Checkbox("Consume Lucky & Songpyeon", ConsumeLucky == nil and false or ConsumeLucky)
         if chConsume then ConsumeLucky = newConsume end
 
     elseif GUI_tab == "PATH" then
