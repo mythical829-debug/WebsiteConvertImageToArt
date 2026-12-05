@@ -680,65 +680,6 @@ local function sign(v)
     return (v > 0 and 1) or (v < 0 and -1) or 0
 end
 
-function SafeWalkPath(tx, ty)
-    local pl = GetLocal()
-    if not pl or not pl.pos then return false end
-    local cx = pl.pos.x // 32
-    local cy = pl.pos.y // 32
-    if cx == tx and cy == ty then return true end
-    local noProgress = 0
-    local steps = 0
-    while InWorld() and not StopRequested do
-        if cx == tx and cy == ty then return true end
-        if TELEPATH_MAX_STEPS > 0 and steps >= TELEPATH_MAX_STEPS then return false end
-        KickPauseGate()
-        if not SafeWalkActive() then return false end
-        steps = steps + 1
-        local dx = tx - cx
-        local dy = ty - cy
-        local nx, ny = cx, cy
-        if math.abs(dx) >= math.abs(dy) then
-            nx = cx + sign(dx)
-        else
-            ny = cy + sign(dy)
-        end
-        if nx == cx and ny == cy then return true end
-        gOgOPath(nx, ny)
-        Sleep(DelayPath)
-        local sampai = false
-        local coba = 0
-        while coba < TELEPATH_TRY_PER_STEP and InWorld() and not StopRequested do
-            local pl2 = GetLocal()
-            if pl2 and pl2.pos and pl2.pos.x // 32 == nx and pl2.pos.y // 32 == ny then
-                sampai = true
-                break
-            end
-            coba = coba + 1
-            Sleep(50)
-        end
-        if sampai then
-            cx, cy = nx, ny
-            noProgress = 0
-        else
-            local pl3 = GetLocal()
-            if pl3 and pl3.pos and (pl3.pos.x // 32 ~= cx or pl3.pos.y // 32 ~= cy) then
-                cx = pl3.pos.x // 32
-                cy = pl3.pos.y // 32
-                noProgress = 0
-            else
-                noProgress = noProgress + 1
-            end
-            if noProgress >= TELEPATH_NO_PROGRESS_LIMIT then
-                LogToConsole(string.format("[SafeWalkPath] no progress, stop safe walk to %d,%d", tx, ty))
-                Sleep(500)
-                return false
-            end
-        end
-        Sleep(10)
-    end
-    return false
-end
-
 function TelePath(tx, ty, triggerRange)
     triggerRange = triggerRange or DelayPath
     if not InWorld() then
@@ -746,11 +687,6 @@ function TelePath(tx, ty, triggerRange)
         return
     end
     KickPauseGate()
-    if SafeWalkActive() then
-        if SafeWalkPath(tx, ty) then return end
-        if not InWorld() then return end
-        if SafeWalkActive() then return end
-    end
     local player = GetLocal()
     if player and player.pos then
         local px = math.floor(player.pos.x / 32)
@@ -763,13 +699,14 @@ function TelePath(tx, ty, triggerRange)
             ShortDelay = false
         end
     end
-    if ShortDelay and not CheckTreeHarvest and not SafeWalkActive() then
+    if ShortDelay and not CheckTreeHarvest then
         return GoPath(nil, nil, nil, tx, ty)
     end
     local pl = GetLocal()
     if not pl or not pl.pos then
         LogToConsole("[TelePath] no local pos, fallback to original")
-        return _origFindPath(tx, ty, 520)
+        if TELEPATH_FALLBACK and not SafeWalkActive() then _origFindPath(tx, ty, 520) end
+        return
     end
     local cx = pl.pos.x // 32
     local cy = pl.pos.y // 32
@@ -786,10 +723,6 @@ function TelePath(tx, ty, triggerRange)
     end
     while (cx ~= tx or cy ~= ty) and InWorld() and not StopRequested and loopDiizinkan(steps) do
         KickPauseGate()
-        if SafeWalkActive() then
-            SafeWalkPath(tx, ty)
-            return
-        end
         steps = steps + 1
         local dx = tx - cx
         local dy = ty - cy
