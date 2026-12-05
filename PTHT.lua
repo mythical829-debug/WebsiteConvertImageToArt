@@ -69,11 +69,6 @@ LastKickSensorTime = nil
 ConnectionStatus = ConnectionStatus or "Initializing"
 CurrentPing = CurrentPing or 0
 
--- Persistent progress variables (survive kick pauses)
-tileSudahDikirim = tileSudahDikirim or {}
-last_col = last_col or nil
-kolomKeys = kolomKeys or {}
-
 _G.MF_WebhookQueue = _G.MF_WebhookQueue or {}
 local WebhookQueue = _G.MF_WebhookQueue
 
@@ -200,7 +195,7 @@ function SendKickWebhook(wname, ping, msg)
   "content": "%s",
   "embeds": [{
     "title": "🚨 Kick Sensor Detected!",
-    "description": "⚠️ Kick message detected. Pausing %ds, safe walk %ds.",
+    "description": "⚠️ Kick message detected.",
     "color": %d,
     "fields": [
       {"name": "👤 Account", "value": "%s", "inline": true},
@@ -214,7 +209,7 @@ function SendKickWebhook(wname, ping, msg)
     "footer": {"text": "MythicalFist • Kick Sensor"}
   }]
 }
-]], Mention(), KickHoldSeconds, SafeWalkSeconds, ColorDisconnect, JsonEscape(Nick or "Unknown"), JsonEscape(wname or "Unknown"), ping, KickCount or 0, os.date("%H:%M"), uptime, JsonEscape(cleanMsg)))
+]], Mention(), ColorDisconnect, JsonEscape(Nick or "Unknown"), JsonEscape(wname or "Unknown"), ping, KickCount or 0, os.date("%H:%M"), uptime, JsonEscape(cleanMsg)))
     end)
     if not ok then
         LogToConsole("`4[MythicalFist] SendKickWebhook error: " .. tostring(err))
@@ -235,26 +230,23 @@ function HandleKickSensor(msg)
     SendPacket(2, "action|respawn\n")
     PauseAfterKick = true
     KickPause      = true
-    KickPauseUntil = now + KickHoldSeconds
-    SafeWalkUntil  = now + SafeWalkSeconds
-    LogToConsole("`4[MythicalFist] `1Kick detected! Holding " .. KickHoldSeconds .. "s, safe walk " .. SafeWalkSeconds .. "s | Ping: `2" .. ping .. "ms")
+    KickPauseUntil = now + math.max(1, tonumber(KickHoldSeconds) or 8)
+    SafeWalkUntil  = now + math.max(0, tonumber(SafeWalkSeconds) or 60)
+    LogToConsole("`4[MythicalFist] `1Kick detected! Holding " .. tostring(KickHoldSeconds) .. "s, safe walk " .. tostring(SafeWalkSeconds) .. "s | Ping: `2" .. ping .. "ms")
     SendKickWebhook(wname, ping, msg)
 end
 
 function KickPauseGate()
-    if KickPause then
+    if StopRequested then return false end
+    if KickPause or (KickPauseUntil or 0) > os.time() then
         KickPause = false
-        local remaining = KickPauseUntil - os.time()
-        if remaining > 0 then
-            LogToConsole("`4[MythicalFist] `1Pausing " .. remaining .. "s after kick...")
-            Sleep(remaining * 1000)
+        while os.time() < (KickPauseUntil or 0) and not StopRequested do
+            Sleep(100)
         end
-    elseif (KickPauseUntil or 0) > os.time() then
-        local remaining = KickPauseUntil - os.time()
-        if remaining > 0 then
-            Sleep(remaining * 1000)
-        end
+        KickPause = false
+        return false
     end
+    return true
 end
 
 function SafeWalkActive()
@@ -337,13 +329,13 @@ ghost        = true
 exitSent     = false
 
 function AutoTakeConsumables()
-    if StopRequested then return end
+    if StopRequested then return false end
     for _, itemID in ipairs(ConsumableID) do
         if inv(itemID) < 1 then
             repeat
                 local berhasil = false
                 if UseVending then
-                    TelePath(VendingX, VendingY)
+                    if not TelePath(VendingX, VendingY) then return false end
                     SendPacketRaw(false, {
                         type  = 3, value = 32,
                         px    = VendingX, py = VendingY,
@@ -365,7 +357,7 @@ function AutoTakeConsumables()
                             Sleep(1000)
                             SendPacket(2, "action|respawn\n")
                             Sleep(DelayEntering)
-                            TelePath(math.floor(obj.pos.x / 32), math.floor(obj.pos.y / 32))
+                            if not TelePath(math.floor(obj.pos.x / 32), math.floor(obj.pos.y / 32)) then return false end
                             Sleep(DelayTake)
                             if ghost then
                                 SendPacket(2, "action|input\n|text|/ghost")
@@ -389,6 +381,7 @@ function AutoTakeConsumables()
             until inv(itemID) >= 1 or StopRequested
         end
     end
+    return not StopRequested
 end
 
 function GetFarm()
@@ -538,8 +531,8 @@ elseif GetTile(29, 0) then
 end
 
 function Scanning()
-    if StopRequested then return end
-    KickPauseGate()
+    if StopRequested then return false end
+    if not KickPauseGate() then return false end
     if Plant then
         Plant = false
         local slotKosong = GetTree(false)
@@ -559,7 +552,7 @@ function Scanning()
                     SendPacket(2, "action|respawn\n")
                     Sleep(3000)
                 else
-                    TelePath(199, PlantY)
+                    if not TelePath(199, PlantY) then return false end
                 end
                 Sleep(DelayUWS)
                 Harvest = true
@@ -581,6 +574,7 @@ function Scanning()
         end
         Sleep(MirrorPlant and 2000 or 500)
     end
+    return true
 end
 
 function GetRemote()
@@ -600,7 +594,7 @@ function GetRemote()
         else
             local magTile = Mag[Now]
             LogToConsole("`9[MythicalFist] `1Taking Remote... `2" .. attempt .. "`1/`2" .. maxAttempt .. "`1")
-            TelePath(magTile.x, magTile.y)
+            if not TelePath(magTile.x, magTile.y) then return false end
             Sleep(200)
             SendPacketRaw(false, {
                 type  = 3, value = 32,
@@ -635,7 +629,8 @@ function MoveAboveAndWait(tx, ty, triggerRange, timeoutMs)
     timeoutMs    = timeoutMs or 5000
     local sleepInterval = 200
     if type(TelePath) == "function" then
-        pcall(function() TelePath(tx, ty - 1, triggerRange) end)
+        local ok, moved = pcall(TelePath, tx, ty - 1, triggerRange)
+        if not ok or not moved then return false end
     end
     local waited = 0
     while waited < timeoutMs and InWorld() and not StopRequested do
@@ -653,19 +648,23 @@ function MoveAboveAndWait(tx, ty, triggerRange, timeoutMs)
     return false
 end
 
--- FIXED: Removed OnSetPos teleport - only sends walk packets now
 function GoPath(pType, state, value, x, y)
     if not InWorld() then return end
-    KickPauseGate()
     SendPacketRaw(false, {
         type  = pType, state = state, value = value,
         px    = x, py = y,
         x     = x * 32, y = y * 32
     })
+    if pType == nil then
+        local me = GetLocal()
+        if me and me.netid then
+            SendVariantList({[0] = "OnSetPos", [1] = {x = x * 32, y = y * 32}}, me.netid)
+        end
+    end
 end
 
--- FIXED: Only sends walk packet, no teleport
 function gOgOPath(x, y)
+    GoPath(nil, nil, nil, x, y)
     GoPath(3, 1, 0, x, y)
 end
 
@@ -679,19 +678,19 @@ local TELEPATH_TRY_PER_STEP      = 5
 local TELEPATH_MAX_STEPS         = 1000
 local TELEPATH_FALLBACK          = true
 local TELEPATH_NO_PROGRESS_LIMIT = 4
+local TELEPATH_STEP_SIZE         = 4
 
 local function sign(v)
     return (v > 0 and 1) or (v < 0 and -1) or 0
 end
 
--- FIXED: Step size adapts to safe walk mode
 function TelePath(tx, ty, triggerRange)
     triggerRange = triggerRange or DelayPath
     if not InWorld() then
         LogToConsole("[TelePath] not in world, fallback to original")
-        return
+        return false
     end
-    KickPauseGate()
+    if not KickPauseGate() then return false end
     local player = GetLocal()
     if player and player.pos then
         local px = math.floor(player.pos.x / 32)
@@ -704,19 +703,20 @@ function TelePath(tx, ty, triggerRange)
             ShortDelay = false
         end
     end
-    if ShortDelay and not CheckTreeHarvest then
-        return GoPath(3, 1, 0, tx, ty)
+    if ShortDelay and not CheckTreeHarvest and not SafeWalkActive() then
+        GoPath(nil, nil, nil, tx, ty)
+        return true
     end
     local pl = GetLocal()
     if not pl or not pl.pos then
         LogToConsole("[TelePath] no local pos, fallback to original")
         if TELEPATH_FALLBACK and not SafeWalkActive() then _origFindPath(tx, ty, 520) end
-        return
+        return false
     end
     local cx = pl.pos.x // 32
     local cy = pl.pos.y // 32
     if cx == tx and cy == ty then
-        return
+        return true
     end
     local steps          = 0
     local noProgressCount = 0
@@ -727,30 +727,21 @@ function TelePath(tx, ty, triggerRange)
         return true
     end
     while (cx ~= tx or cy ~= ty) and InWorld() and not StopRequested and loopDiizinkan(steps) do
-        KickPauseGate()
+        if not KickPauseGate() then return false end
         steps = steps + 1
         local dx = tx - cx
         local dy = ty - cy
         local nx, ny = cx, cy
-        
-        -- FIXED: Step size 1 during safe walk, 2 normally
-        local stepSize = SafeWalkActive() and 1 or 2
-        
+        local movementStep = SafeWalkActive() and 1 or TELEPATH_STEP_SIZE
         if math.abs(dx) >= math.abs(dy) then
-            local step = math.min(stepSize, math.abs(dx))
+            local step = math.min(movementStep, math.abs(dx))
             nx = cx + sign(dx) * step
         else
-            local step = math.min(stepSize, math.abs(dy))
+            local step = math.min(movementStep, math.abs(dy))
             ny = cy + sign(dy) * step
         end
         gOgOPath(nx, ny)
         Sleep(ShortDelay and DelayShortPath or DelayPath)
-        
-        -- FIXED: Extra delay during safe walk to simulate human speed
-        if SafeWalkActive() then
-            Sleep(100)
-        end
-        
         local tryCount = 0
         local sampai   = false
         while tryCount < TELEPATH_TRY_PER_STEP and InWorld() and not StopRequested do
@@ -768,7 +759,7 @@ function TelePath(tx, ty, triggerRange)
         else
             local altBerhasil = false
             if nx ~= cx and cy ~= ty then
-                local altStep = math.min(stepSize, math.abs(ty - cy))
+                local altStep = math.min(movementStep, math.abs(ty - cy))
                 local altNy   = cy + sign(ty - cy) * altStep
                 gOgOPath(cx, altNy)
                 local try2 = 0
@@ -795,7 +786,7 @@ function TelePath(tx, ty, triggerRange)
         end
         if noProgressCount >= TELEPATH_NO_PROGRESS_LIMIT then
             if TELEPATH_FALLBACK and not SafeWalkActive() then _origFindPath(tx, ty, 520) end
-            return
+            return false
         end
         Sleep(10)
     end
@@ -806,13 +797,22 @@ function TelePath(tx, ty, triggerRange)
                 TELEPATH_MAX_STEPS, tx, ty
             ))
             if TELEPATH_FALLBACK and not SafeWalkActive() then _origFindPath(tx, ty, 520) end
+            return false
         end
     end
+    return cx == tx and cy == ty
 end
 
 function Loop()
     if StopRequested then return end
-    KickPauseGate()
+    if not KickPauseGate() then
+        PauseAfterKick = false
+        return
+    end
+    if PauseAfterKick then
+        PauseAfterKick = false
+        return
+    end
     WorldSensor()
     wrenchMe()
     Sleep(100)
@@ -820,7 +820,10 @@ function Loop()
         SendPacket(2, "action|respawn\n")
         Sleep(3000)
     end
-    if TakeUWS then AutoTakeConsumables() end
+    if TakeUWS and not AutoTakeConsumables() then
+        PauseAfterKick = false
+        return
+    end
     if ConsumeLucky and not Plant then CheckConsume() end
     if Ghost then
         SendPacket(2, "action|input\n|text|/ghost")
@@ -837,35 +840,25 @@ function Loop()
             Scanning()
             return
         end
-        
-        -- Rebuild kolom only if needed
-        if not kolomKeys or #kolomKeys == 0 then
-            local kolom = {}
-            for _, t in ipairs(daftarTile) do
-                kolom[t.x] = kolom[t.x] or {}
-                table.insert(kolom[t.x], {x = t.x, y = t.y})
-            end
-            kolomKeys = {}
-            for x, _ in pairs(kolom) do table.insert(kolomKeys, x) end
-            table.sort(kolomKeys)
-            if MirrorPlant then
-                table.sort(kolomKeys, function(a, b) return a > b end)
-            end
-        end
-        
         local kolom = {}
         for _, t in ipairs(daftarTile) do
             kolom[t.x] = kolom[t.x] or {}
             table.insert(kolom[t.x], {x = t.x, y = t.y})
         end
-        
+        local kolomKeys = {}
+        for x, _ in pairs(kolom) do table.insert(kolomKeys, x) end
+        table.sort(kolomKeys)
+        if MirrorPlant then
+            table.sort(kolomKeys, function(a, b) return a > b end)
+        end
+        local tileSudahDikirim = {}
         for idxKolom, x in ipairs(kolomKeys) do
             if not InWorld() or RemoteEmpty or StopRequested then return end
-            KickPauseGate()
-            local tilesKolom = kolom[x]
-            if not tilesKolom then
-                goto continue
+            if not KickPauseGate() then
+                PauseAfterKick = false
+                return
             end
+            local tilesKolom = kolom[x]
             table.sort(tilesKolom, function(a, b) return a.y < b.y end)
             local arahBawah = Harvest and false or (idxKolom % 2 == 0)
             local ordered   = {}
@@ -893,7 +886,7 @@ function Loop()
                     "`9[MythicalFist] `1%s At X:`2 %d`1 Y:`2 %d `6(%s)",
                     Plant and "Planting" or "Harvesting",
                     x, startY,
-                    arahBawah and "top to bottom" or "bottom to top"
+                    arahBawah and "MythicalFist" or "MythicalFist"
                 ))
                 last_col = x
                 if Plant then Sleep(100) end
@@ -902,7 +895,10 @@ function Loop()
                 local slotKosong = GetTree(false)
                 local batasMiss  = MissTree / 10
                 if slotKosong <= batasMiss then
-                    Scanning()
+                    if not Scanning() then
+                        PauseAfterKick = false
+                        return
+                    end
                     LogToConsole("`9[MythicalFist]`1 MissTree Reached! Scanning...")
                     Sleep(1000)
                     return
@@ -910,7 +906,10 @@ function Loop()
             end
             for _, tile in ipairs(ordered) do
                 if not InWorld() or RemoteEmpty or StopRequested then return end
-                KickPauseGate()
+                if not KickPauseGate() then
+                    PauseAfterKick = false
+                    return
+                end
                 if PauseAfterKick then
                     PauseAfterKick = false
                     return
@@ -921,8 +920,15 @@ function Loop()
                     local tilefg   = tileInfo and tileInfo.fg or -1
                     local progress = (tilefg == SeedID and tileInfo.extra and tileInfo.extra.progress) or -1
                     if (Plant and tilefg == 0) or (Harvest and progress == 1) then
-                        TelePath(tile.x, tile.y)
+                        if not TelePath(tile.x, tile.y) then
+                            PauseAfterKick = false
+                            return
+                        end
                         Sleep(Plant and DelayPlant or DelayHarvest)
+                        if not KickPauseGate() then
+                            PauseAfterKick = false
+                            return
+                        end
                         tileInfo = GetTile(tile.x, tile.y)
                         tilefg   = tileInfo and tileInfo.fg or -1
                         progress = (tilefg == SeedID and tileInfo.extra and tileInfo.extra.progress) or -1
@@ -947,16 +953,16 @@ function Loop()
                     Now      = Now < #Mag and Now + 1 or 1
                     Missed   = 0
                     RemoteEmpty = true
-                    tileSudahDikirim = {}
-                    last_col = nil
                     return
                 end
             end
-            ::continue::
         end
     end
     if not InWorld() then return end
-    Scanning()
+    if not Scanning() then
+        PauseAfterKick = false
+        return
+    end
     if Plant and PTHT ~= SprayUWS then
         PTHT = PTHT + 1
         SendPacket(2, "action|input\n|text|`9[MythicalFist] `1" .. PTHT .. " `0PTHT Is Done")
@@ -1194,7 +1200,14 @@ end
 
 function Entering()
     if StopRequested then return end
-    KickPauseGate()
+    if not KickPauseGate() then
+        PauseAfterKick = false
+        return
+    end
+    if PauseAfterKick then
+        PauseAfterKick = false
+        return
+    end
     WorldSensor()
 
     if not InWorld() then
@@ -1210,10 +1223,6 @@ function Entering()
             end
             RemoteEmpty = true
             Sukses      = true
-            -- Reset progress on world change
-            tileSudahDikirim = {}
-            last_col = nil
-            kolomKeys = {}
         end
     elseif Sukses and InWorld() then
         if Ghost then
@@ -1226,6 +1235,10 @@ function Entering()
                 RemoteEmpty = false
                 PendingLoop = true
             else
+                if PauseAfterKick then
+                    PauseAfterKick = false
+                    return
+                end
                 Sleep(2000)
                 return
             end
@@ -1239,6 +1252,10 @@ function Entering()
                 Sleep(1000)
                 ChangeValue("[C] Modfly", true)
             else
+                if PauseAfterKick then
+                    PauseAfterKick = false
+                    return
+                end
                 if InWorld() then
                     LogToConsole("`9[MythicalFist] `1Finding CheckPoint XY.. (failed to arrive)")
                     ChangeValue("[C] Modfly",    false)
@@ -1293,10 +1310,6 @@ function StartPTHT()
     AddHook("OnDraw", "PTHT_GUI", PTHT_GUI)
     Missed = 0
     Now    = 1
-    -- Reset progress
-    tileSudahDikirim = {}
-    last_col = nil
-    kolomKeys = {}
     if WebhookPTHT then
         PTHT_durations = {}
         PTHT_startTime = os and os.time() or 0
@@ -1574,7 +1587,7 @@ function ApplyGUI()
     VerticalPlant = VerticalPlant and true or false
     BackgroundID  = tonumber(BackgroundID)  or BackgroundID
     StartCount    = tonumber(StartCount)    or StartCount
-    TotalPTHT     = tonumber(TotalPTHT)     or TotalPTHT
+    TotalPTHT     = tonumber(TotalPTHT)    or TotalPTHT
     PlantY        = tonumber(PlantY)        or PlantY
     DelayPath     = tonumber(DelayPath)     or DelayPath
     DelayLongPath = tonumber(DelayLongPath) or DelayLongPath
@@ -1673,9 +1686,9 @@ function PTHT_GUI()
         if ImGui.Button("Save PlantY from Current") then
             if GetLocal and GetLocal().pos then
                 PlantY = GetLocal().pos.y // 32
-                TextOverlay("`2PlantY saved: " .. tostring(PlantY))
+                TextOverlay("`2[MythicalFist] PlantY saved: " .. tostring(PlantY))
             else
-                TextOverlay("`4Can't access local pos")
+                TextOverlay("`4[MythicalFist] Cannot read local position")
             end
         end
 
@@ -1730,9 +1743,9 @@ function PTHT_GUI()
             if GetLocal and GetLocal().pos then
                 VendingX = GetLocal().pos.x // 32
                 VendingY = GetLocal().pos.y // 32
-                TextOverlay("`2Successfully saved current position")
+                TextOverlay("`2[MythicalFist] Vending position saved")
             else
-                TextOverlay("`4Can't access local pos")
+                TextOverlay("`4[MythicalFist] Cannot read local position")
             end
         end
 
@@ -1749,9 +1762,9 @@ function PTHT_GUI()
             if GetLocal and GetLocal().pos then
                 PointX = GetLocal().pos.x // 32
                 PointY = GetLocal().pos.y // 32
-                TextOverlay("`2Successfully saved current position")
+                TextOverlay("`2[MythicalFist] Checkpoint position saved")
             else
-                TextOverlay("`4Can't access local pos")
+                TextOverlay("`4[MythicalFist] Cannot read local position")
             end
         end
 
