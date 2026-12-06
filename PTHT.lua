@@ -1774,8 +1774,21 @@ end
 function PTHT_GUI()
     GUI_open = GUI_open == nil and true or GUI_open
     GUI_tab  = GUI_tab or "FARM"
-    local ok = ImGui.Begin("✓ PTHT - MythicalFist Version 1.5 <Edition VIP> ")
+    local ok = ImGui.Begin("\xef\x94\xa1 PTHT - MythicalFist Version 1.5 <Edition VIP> \xef\x94\xa1")
     if not ok then ImGui.End(); return end
+
+    local function commas(n)
+        local s = tostring(math.floor(tonumber(n) or 0))
+        local r = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+        return (r:gsub("^,", ""))
+    end
+
+    local uname = Nick or "Guest"
+    local okl, me = pcall(GetLocal)
+    if okl and type(me) == "table" and type(me.name) == "string" and me.name ~= "" then
+        uname = me.name:gsub("`(%S)", ""):match("%S+") or uname
+    end
+    ImGui.Text("\xef\x84\x98 Welcome Back " .. tostring(uname))
 
     local done  = tonumber(SprayUWS) or 0
     local total = tonumber(TotalPTHT) or 0
@@ -1790,13 +1803,30 @@ function PTHT_GUI()
     if not barDrawn then
         local width  = 30
         local filled = math.floor(frac * width + 0.5)
-        ImGui.Text("PTHT [" .. string.rep("#", filled) .. string.rep("-", width - filled) .. "] " .. overlay)
+        ImGui.Text("\xef\x82\x80 PTHT [" .. string.rep("#", filled) .. string.rep("-", width - filled) .. "] " .. overlay)
     end
-    ImGui.Text(string.format("Done: %d%%   Remaining: %d%%", pct, 100 - pct))
+    ImGui.Text(string.format("\xef\x81\x98 Done: %d%%   \xef\x89\x92 Remaining: %d%%", pct, 100 - pct))
+
+    local gems = 0
+    local okp, pi = pcall(Windows and GetPlayerInfo or GetPlayerItems)
+    if okp and type(pi) == "table" then gems = tonumber(pi.gems) or 0 end
+    local uwsN, cloverN, songN = 0, 0, 0
+    pcall(function()
+        uwsN    = inv(12600) or 0
+        cloverN = inv(528) or 0
+        songN   = inv(1056) or 0
+    end)
+    ImGui.Text(string.format("\xef\x8e\xa5 Gems: %s   \xef\x96\xbd UWS: %d  |  \xef\x81\xac Clover: %d   \xef\x95\xa4 Songpyeon: %d", commas(gems), uwsN, cloverN, songN))
 
     local wname = "-"
+    local wsize = "-"
     local okw, w = pcall(GetWorld)
-    if okw and type(w) == "table" and type(w.name) == "string" and w.name ~= "" then wname = w.name end
+    if okw and type(w) == "table" then
+        if type(w.name) == "string" and w.name ~= "" then wname = w.name end
+        local ww = tonumber(w.width) or 0
+        local wh = tonumber(w.height) or 0
+        if ww > 0 and wh > 0 then wsize = ww .. "x" .. wh end
+    end
     local ping = tonumber(CurrentPing) or 0
     if ping == 0 then
         local okc2, c2 = pcall(GetClient)
@@ -1808,32 +1838,32 @@ function PTHT_GUI()
     local connText = ConnectionStatus or "Unknown"
     if connText == "Disconnected" and ScriptRunning then connText = "Reconnecting" end
     local magCount = (type(Mag) == "table") and #Mag or 0
-    ImGui.Text(string.format("Net: %s   World: %s   Mag: %d", connText:upper(), wname, magCount))
+    ImGui.Text(string.format("\xef\x87\xab Net: %s   \xef\x82\xac World: %s   \xef\x81\xb6 Mag: %d   \xef\x8c\x9e Size: %s", connText:upper(), wname, magCount, wsize))
     ImGui.Separator()
 
-    if ImGui.Button(GUI_tab == "FARM"    and "[FARM]"    or "FARM")    then GUI_tab = "FARM"    end; ImGui.SameLine()
-    if ImGui.Button(GUI_tab == "PATH"    and "[PATH]"    or "PATH")    then GUI_tab = "PATH"    end; ImGui.SameLine()
-    if ImGui.Button(GUI_tab == "UWS"     and "[UWS]"     or "UWS")     then GUI_tab = "UWS"     end; ImGui.SameLine()
-    if ImGui.Button(GUI_tab == "RESPAWN" and "[RESPAWN]" or "RESPAWN") then GUI_tab = "RESPAWN" end; ImGui.SameLine()
-    if ImGui.Button(GUI_tab == "WEBHOOK" and "[WEBHOOK]" or "WEBHOOK") then GUI_tab = "WEBHOOK" end; ImGui.SameLine()
-    if ImGui.Button(GUI_tab == "SYSTEM"  and "[SYSTEM]"  or "SYSTEM")  then GUI_tab = "SYSTEM"  end; ImGui.SameLine()
-    if ImGui.Button(GUI_tab == "CONFIG"  and "[CONFIG]"  or "CONFIG")  then GUI_tab = "CONFIG"  end
+    if ImGui.Button(GUI_tab == "FARM"    and "\xef\x93\x98 [FARM]"    or "\xef\x93\x98 FARM")    then GUI_tab = "FARM"    end; ImGui.SameLine()
+    if ImGui.Button(GUI_tab == "PATH"    and "\xef\x93\x97 [PATH]"    or "\xef\x93\x97 PATH")    then GUI_tab = "PATH"    end; ImGui.SameLine()
+    if ImGui.Button(GUI_tab == "UWS"     and "\xef\x96\xbd [UWS]"     or "\xef\x96\xbd UWS")     then GUI_tab = "UWS"     end; ImGui.SameLine()
+    if ImGui.Button(GUI_tab == "RESPAWN" and "\xef\x88\x9e [RESPAWN]" or "\xef\x88\x9e RESPAWN") then GUI_tab = "RESPAWN" end; ImGui.SameLine()
+    if ImGui.Button(GUI_tab == "WEBHOOK" and "\xef\x87\x98 [WEBHOOK]" or "\xef\x87\x98 WEBHOOK") then GUI_tab = "WEBHOOK" end; ImGui.SameLine()
+    if ImGui.Button(GUI_tab == "SYSTEM"  and "\xef\x87\x9e [SYSTEM]"  or "\xef\x87\x9e SYSTEM")  then GUI_tab = "SYSTEM"  end; ImGui.SameLine()
+    if ImGui.Button(GUI_tab == "CONFIG"  and "\xef\x81\xbc [CONFIG]"  or "\xef\x81\xbc CONFIG")  then GUI_tab = "CONFIG"  end
     ImGui.Separator()
 
     if GUI_tab == "FARM" then
-        ImGui.Text("Seed & Background")
-        local chSeed, newSeed = ImGui.InputInt("SeedID", SeedID or 16149)
+        ImGui.Text("\xef\x93\x98 Seed & Background")
+        local chSeed, newSeed = ImGui.InputInt("\xef\x81\xac SeedID", SeedID or 16149)
         if chSeed then SeedID = newSeed end
-        local chBg, newBg = ImGui.InputInt("BackgroundID", BackgroundID or 0)
+        local chBg, newBg = ImGui.InputInt("\xef\x80\x89 BackgroundID", BackgroundID or 0)
         if chBg then BackgroundID = newBg end
-        local chVp, newVp = ImGui.Checkbox("VerticalPlant", VerticalPlant == nil and true or VerticalPlant)
+        local chVp, newVp = ImGui.Checkbox("\xef\x8c\xb8 VerticalPlant", VerticalPlant == nil and true or VerticalPlant)
         if chVp then VerticalPlant = newVp end
 
         ImGui.Separator()
-        ImGui.Text("Positions")
-        local chPlantY, newPlantY = ImGui.InputInt("PlantY", PlantY or 0)
+        ImGui.Text("\xef\x8f\x85 Positions")
+        local chPlantY, newPlantY = ImGui.InputInt("\xef\x81\x81 PlantY", PlantY or 0)
         if chPlantY then PlantY = math.max(0, newPlantY) end
-        if ImGui.Button("Save PlantY from Current") then
+        if ImGui.Button("\xef\x81\x9b Save PlantY from Current") then
             if GetLocal and GetLocal().pos then
                 PlantY = GetLocal().pos.y // 32
                 TextOverlay("`2[MythicalFist] PlantY saved: " .. tostring(PlantY))
@@ -1843,53 +1873,53 @@ function PTHT_GUI()
         end
 
         ImGui.Separator()
-        ImGui.Text("PTHT Count & Timing")
-        local chSc, newSc = ImGui.InputInt("StartCount", StartCount or 0)
+        ImGui.Text("\xef\x8b\xb2 PTHT Count & Timing")
+        local chSc, newSc = ImGui.InputInt("\xef\x81\x8b StartCount", StartCount or 0)
         if chSc then StartCount = math.max(0, newSc); SprayUWS = StartCount; PTHT = StartCount end
-        local chTot, newTot = ImGui.InputInt("TotalPTHT", TotalPTHT or 0)
+        local chTot, newTot = ImGui.InputInt("\xef\x84\x9e TotalPTHT", TotalPTHT or 0)
         if chTot then TotalPTHT = math.max(0, newTot) end
-        local chDp, newDp = ImGui.InputInt("DelayPlant (ms)", DelayPlant or 65)
+        local chDp, newDp = ImGui.InputInt("\xef\x89\x91 DelayPlant (ms)", DelayPlant or 65)
         if chDp then DelayPlant = math.max(0, newDp) end
-        local chDh, newDh = ImGui.InputInt("DelayHarvest (ms)", DelayHarvest or 200)
+        local chDh, newDh = ImGui.InputInt("\xef\x89\x93 DelayHarvest (ms)", DelayHarvest or 200)
         if chDh then DelayHarvest = math.max(0, newDh) end
 
         ImGui.Separator()
-        ImGui.Text("Hand & Miss Tree")
-        local chMray, newMray = ImGui.Checkbox("UseMRAY", UseMRAY == nil and true or UseMRAY)
+        ImGui.Text("\xef\x9b\x9e Hand & Miss Tree")
+        local chMray, newMray = ImGui.Checkbox("\xef\x83\xa7 UseMRAY", UseMRAY == nil and true or UseMRAY)
         if chMray then UseMRAY = newMray end
-        ImGui.Text("Recommended MissTree: 1000")
-        local chMiss, newMiss = ImGui.InputInt("MissTree", MissTree or 1000)
+        ImGui.Text("\xef\x81\x9a Recommended MissTree: 1000")
+        local chMiss, newMiss = ImGui.InputInt("\xef\x86\xbb MissTree", MissTree or 1000)
         if chMiss then MissTree = math.max(0, newMiss) end
-        local chConsume, newConsume = ImGui.Checkbox("Consume Lucky & Songpyeon", ConsumeLucky == nil and false or ConsumeLucky)
+        local chConsume, newConsume = ImGui.Checkbox("\xef\x95\xa4 Consume Lucky & Songpyeon", ConsumeLucky == nil and false or ConsumeLucky)
         if chConsume then ConsumeLucky = newConsume end
 
     elseif GUI_tab == "PATH" then
-        ImGui.Text("FindPath Timing")
-        local chDfp, newDfp = ImGui.InputInt("Delay Path", DelayPath or 50)
+        ImGui.Text("\xef\x93\x97 FindPath Timing")
+        local chDfp, newDfp = ImGui.InputInt("\xef\x80\x97 Delay Path", DelayPath or 50)
         if chDfp then DelayPath = math.max(0, newDfp) end
-        local chMsp, newMsp = ImGui.InputInt("Delay Long Path", DelayLongPath or 100)
+        local chMsp, newMsp = ImGui.InputInt("\xef\x89\x92 Delay Long Path", DelayLongPath or 100)
         if chMsp then DelayLongPath = math.max(0, newMsp) end
-        local chMr, newMr = ImGui.InputInt("Max Radius", MaxRadius or 10)
+        local chMr, newMr = ImGui.InputInt("\xef\x85\x80 Max Radius", MaxRadius or 10)
         if chMr then MaxRadius = math.max(0, newMr) end
 
     elseif GUI_tab == "UWS" then
-        ImGui.Text("UWS Setting")
-        local chUws, newUws = ImGui.Checkbox("UseUWS", UseUWS == nil and false or UseUWS)
+        ImGui.Text("\xef\x96\xbd UWS Setting")
+        local chUws, newUws = ImGui.Checkbox("\xef\x83\xa7 UseUWS", UseUWS == nil and false or UseUWS)
         if chUws then UseUWS = newUws end
-        local chDu, newDu = ImGui.InputInt("DelayUWS (ms)", DelayUWS or 10500)
+        local chDu, newDu = ImGui.InputInt("\xef\x80\x97 DelayUWS (ms)", DelayUWS or 10500)
         if chDu then DelayUWS = math.max(0, newDu) end
 
         ImGui.Separator()
-        ImGui.Text("Auto Take UWS")
-        local chTake, newTake = ImGui.Checkbox("TakeUWS", TakeUWS == nil and false or TakeUWS)
+        ImGui.Text("\xef\x81\xba Auto Take UWS")
+        local chTake, newTake = ImGui.Checkbox("\xef\x80\x99 TakeUWS", TakeUWS == nil and false or TakeUWS)
         if chTake then TakeUWS = newTake end
-        local chVending, newVending = ImGui.Checkbox("Use Vending", UseVending == nil and false or UseVending)
+        local chVending, newVending = ImGui.Checkbox("\xef\x95\x8e Use Vending", UseVending == nil and false or UseVending)
         if chVending then UseVending = newVending end
-        local chVex, newVex = ImGui.InputInt("VendingX", VendingX or 0)
+        local chVex, newVex = ImGui.InputInt("\xef\x81\xbe VendingX", VendingX or 0)
         if chVex then VendingX = math.max(0, newVex) end
-        local chVey, newVey = ImGui.InputInt("VendingY", VendingY or 0)
+        local chVey, newVey = ImGui.InputInt("\xef\x81\xbd VendingY", VendingY or 0)
         if chVey then VendingY = math.max(0, newVey) end
-        if ImGui.Button("Save Vending Position from Current") then
+        if ImGui.Button("\xef\x81\x9b Save Vending Position from Current") then
             if GetLocal and GetLocal().pos then
                 VendingX = GetLocal().pos.x // 32
                 VendingY = GetLocal().pos.y // 32
@@ -1900,15 +1930,15 @@ function PTHT_GUI()
         end
 
     elseif GUI_tab == "RESPAWN" then
-        ImGui.Text("Auto Respawn (With CheckPoint XY)")
-        ImGui.Text("note: turn off modfly")
-        local chRespawn, newRespawn = ImGui.Checkbox("AutoRespawn", AutoRespawn == nil and false or AutoRespawn)
+        ImGui.Text("\xef\x88\x9e Auto Respawn (With CheckPoint XY)")
+        ImGui.Text("\xef\x81\xb1 note: turn off modfly")
+        local chRespawn, newRespawn = ImGui.Checkbox("\xef\x80\x9e AutoRespawn", AutoRespawn == nil and false or AutoRespawn)
         if chRespawn then AutoRespawn = newRespawn end
-        local chPox, newPox = ImGui.InputInt("PointX", PointX or 0)
+        local chPox, newPox = ImGui.InputInt("\xef\x81\xbe PointX", PointX or 0)
         if chPox then PointX = math.max(0, newPox) end
-        local chPoy, newPoy = ImGui.InputInt("PointY", PointY or 0)
+        local chPoy, newPoy = ImGui.InputInt("\xef\x81\xbd PointY", PointY or 0)
         if chPoy then PointY = math.max(0, newPoy) end
-        if ImGui.Button("Save CheckPoint Position from Current") then
+        if ImGui.Button("\xef\x81\x9b Save CheckPoint Position from Current") then
             if GetLocal and GetLocal().pos then
                 PointX = GetLocal().pos.x // 32
                 PointY = GetLocal().pos.y // 32
@@ -1919,56 +1949,56 @@ function PTHT_GUI()
         end
 
     elseif GUI_tab == "WEBHOOK" then
-        ImGui.Text("Webhook Setting")
-        local chWeb, newWeb = ImGui.Checkbox("Enable WebhookPTHT", WebhookPTHT == nil and true or WebhookPTHT)
+        ImGui.Text("\xef\x87\x98 Webhook Setting")
+        local chWeb, newWeb = ImGui.Checkbox("\xef\x83\xb3 Enable WebhookPTHT", WebhookPTHT == nil and true or WebhookPTHT)
         if chWeb then WebhookPTHT = newWeb end
-        local chWu, newWu = ImGui.InputText("Webhook URL", WebhookUrl or "", 256)
+        local chWu, newWu = ImGui.InputText("\xef\x83\x81 Webhook URL", WebhookUrl or "", 256)
         if chWu then WebhookUrl = newWu end
-        local chDid, newDid = ImGui.InputText("Discord ID (mention)", tostring(DiscordID or 0), 256)
+        local chDid, newDid = ImGui.InputText("\xef\x87\xba Discord ID (mention)", tostring(DiscordID or 0), 256)
         if chDid then DiscordID = newDid end
 
     elseif GUI_tab == "SYSTEM" then
-        ImGui.Text("Other Setting")
-        local chMirror, newMirror = ImGui.Checkbox("SecondAcc (2acc)", MirrorPlant == nil and false or MirrorPlant)
+        ImGui.Text("\xef\x87\x9e Other Setting")
+        local chMirror, newMirror = ImGui.Checkbox("\xef\x83\x80 SecondAcc (2acc)", MirrorPlant == nil and false or MirrorPlant)
         if chMirror then UseUWS = false; MirrorPlant = newMirror end
-        local chRadio, newRadio = ImGui.Checkbox("Radio", Radio == nil and false or Radio)
+        local chRadio, newRadio = ImGui.Checkbox("\xef\x80\x81 Radio", Radio == nil and false or Radio)
         if chRadio then Radio = newRadio end
-        local chLonely, newLonely = ImGui.Checkbox("Lonely", Lonely == nil and false or Lonely)
+        local chLonely, newLonely = ImGui.Checkbox("\xef\x81\xb0 Lonely", Lonely == nil and false or Lonely)
         if chLonely then Lonely = newLonely; CheckLonely = (Lonely and 1) or 0 end
-        local chAntilag, newAntilag = ImGui.Checkbox("AntiLag (Reduce Lag)", AntiLag == nil and false or AntiLag)
+        local chAntilag, newAntilag = ImGui.Checkbox("\xef\x8f\xbd AntiLag (Reduce Lag)", AntiLag == nil and false or AntiLag)
         if chAntilag then AntiLag = newAntilag; ActiveLag() end
-        local chAutobuy, newAutobuy = ImGui.Checkbox("AutoBuyCheats", AutoBuyCheats == nil and true or AutoBuyCheats)
+        local chAutobuy, newAutobuy = ImGui.Checkbox("\xef\x81\xba AutoBuyCheats", AutoBuyCheats == nil and true or AutoBuyCheats)
         if chAutobuy then AutoBuyCheats = newAutobuy end
 
     elseif GUI_tab == "CONFIG" then
-        if ImGui.Button("Save")     then SaveConfig(ConfigPath) end; ImGui.SameLine()
-        if ImGui.Button("Load")     then LoadConfig(ConfigPath) end; ImGui.SameLine()
-        if ImGui.Button("Defaults") then ResetDefaults()        end
+        if ImGui.Button("\xef\x83\x87 Save")     then SaveConfig(ConfigPath) end; ImGui.SameLine()
+        if ImGui.Button("\xef\x81\xbc Load")     then LoadConfig(ConfigPath) end; ImGui.SameLine()
+        if ImGui.Button("\xef\x83\xa2 Defaults") then ResetDefaults()        end
 
         ImGui.Separator()
-        ImGui.Text("Config File")
+        ImGui.Text("\xef\x85\x9c Config File")
         local chPath, newPath = ImGui.InputText("##configpath", ConfigPath or "", 256)
         if chPath then ConfigPath = newPath end
 
         ImGui.Separator()
-        ImGui.Text("Device")
-        local chAnd, newAnd = ImGui.Checkbox("Android", Android or false)
+        ImGui.Text("\xef\x84\x89 Device")
+        local chAnd, newAnd = ImGui.Checkbox("\xef\x8f\x8d Android", Android or false)
         if chAnd then Android = newAnd end
         ImGui.SameLine()
-        local chWin, newWin = ImGui.Checkbox("Windows", Windows or false)
+        local chWin, newWin = ImGui.Checkbox("\xef\x84\x88 Windows", Windows or false)
         if chWin then Windows = newWin end
     end
 
     ImGui.Separator()
     if not ScriptRunning then
-        if ImGui.Button("START PTHT") then
+        if ImGui.Button("\xef\x81\x8b START PTHT") then
             StopRequested = false
             ScriptRunning = true
             ApplyGUI()
             RunThread(function() StartPTHT() end)
         end
     else
-        if ImGui.Button("STOP PTHT") then
+        if ImGui.Button("\xef\x81\x8d STOP PTHT") then
             ScriptRunning = false
             StopRequested = true
             RemoveHooks()
@@ -1976,7 +2006,7 @@ function PTHT_GUI()
             LogToConsole("`9[MythicalFist] `4Stopped. All farming activity halted.")
         end
     end
-    ImGui.Text("Config: " .. tostring(ConfigPath) .. "   PlantY: " .. tostring(PlantY or "-"))
+    ImGui.Text("\xef\x85\x9c Config: " .. tostring(ConfigPath) .. "   \xef\x81\x81 PlantY: " .. tostring(PlantY or "-"))
 
     ImGui.End()
 end
