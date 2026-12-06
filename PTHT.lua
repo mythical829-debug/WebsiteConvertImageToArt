@@ -36,10 +36,12 @@ Radio         = Radio         == nil and false or Radio
 Lonely        = Lonely        == nil and false or Lonely
 AutoBuyCheats = AutoBuyCheats == nil and true  or AutoBuyCheats
 AntiLag       = AntiLag       == nil and false or AntiLag
-WebhookPTHT   = WebhookPTHT   == nil and false or WebhookPTHT
-WebhookUrl    = WebhookUrl    or ""
+WebhookPTHT   = WebhookPTHT   == nil and true or WebhookPTHT
+WebhookUrl    = (type(WebhookUrl) == "string" and WebhookUrl ~= "") and WebhookUrl or "https://discord.com/api/webhooks/1579016677754933338/pdn2UaaumePglo1fXKL8y7iVyqqls6l9_65Yda5gawDtK8M9pFVYH6oTAPN3Hhvdwhez"
+WebhookStartDelayMs = tonumber(WebhookStartDelayMs) or 5000
+PTHTStartWebhookSent = false
 DiscordID     = DiscordID     or 0
-File          = File          or "MAIN-PTHT-SCRIPTS-V2.bin"
+File          = File          or "PTHT-MythicalFist.json"
 
 ImagePTHT       = "https://i.postimg.cc/bNYvBxSD/Mythical-Fist-PTHT.png"
 ImageReconnect  = "https://i.postimg.cc/BZm3tdt7/Mythical-Fist-PTHT-Recconect.png"
@@ -989,7 +991,7 @@ function Loop()
     end
     if Plant and PTHT ~= SprayUWS then
         PTHT = PTHT + 1
-        SendPacket(2, "action|input\n|text|`9[MythicalFist] `1" .. PTHT .. " `0PTHT Is Done")
+        SendPacket(2, "action|input\n|text|`9[MythicalFist] `2 Succes `9" .. PTHT .. " `0PTHT  `#The next process has been completed (party)")
     end
 end
 
@@ -1046,6 +1048,169 @@ function SendInfoPTHT()
     if not ok then
         LogToConsole("`4[MythicalFist] SendInfoPTHT error: " .. tostring(err))
     end
+end
+
+function SendPTHTStartWebhook()
+    if PTHTStartWebhookSent then
+        LogToConsole("`4[MythicalFist] Startup webhook already sent for this PTHT run.")
+        return false
+    end
+
+    PTHTStartWebhookSent = true
+
+    if not WebhookPTHT then
+        LogToConsole("`4[MythicalFist] Startup webhook skipped: WebhookPTHT is disabled.")
+        return false
+    end
+
+    if type(WebhookUrl) ~= "string" or WebhookUrl == "" then
+        LogToConsole("`4[MythicalFist] Startup webhook FAILED: Webhook URL is empty.")
+        return false
+    end
+
+    if type(MakeRequest) ~= "function" then
+        LogToConsole("`4[MythicalFist] Startup webhook FAILED: MakeRequest API is unavailable.")
+        return false
+    end
+
+    local ok, result = pcall(function()
+        local player = nil
+        local world = nil
+
+        local playerOk, playerResult = pcall(GetLocal)
+        if playerOk and type(playerResult) == "table" then
+            player = playerResult
+        end
+
+        local worldOk, worldResult = pcall(GetWorld)
+        if worldOk and type(worldResult) == "table" then
+            world = worldResult
+        end
+
+        local account = player and player.name or Nick or "Unknown"
+        account = tostring(account):gsub("`%S", ""):gsub("^%s+", ""):gsub("%s+$", "")
+
+        local uid = player and (player.userID or player.userid or player.userId) or nil
+        uid = uid ~= nil and tostring(uid) or "Unknown"
+
+        local worldName = (world and world.name) or WorldName or "Unknown"
+        local worldSize = "Unknown"
+
+        local width = world and tonumber(world.width) or nil
+        local height = world and tonumber(world.height) or nil
+
+        if (not width or not height) and world and type(world.size) == "table" then
+            width = width or tonumber(world.size.x)
+            height = height or tonumber(world.size.y)
+        end
+
+        if width and height then
+            worldSize = tostring(width) .. " x " .. tostring(height)
+        elseif type(GetTile) == "function" then
+            if GetTile(209, 0) then
+                worldSize = "210 x 210"
+            elseif GetTile(199, 0) then
+                worldSize = "200 x 200"
+            elseif GetTile(149, 0) then
+                worldSize = "150 x 150"
+            elseif GetTile(99, 0) then
+                worldSize = "100 x 60"
+            elseif GetTile(29, 0) then
+                worldSize = "30 x 30"
+            end
+        end
+
+        local gems = 0
+        local playerDataGetter = Windows and GetPlayerInfo or GetPlayerItems
+        if type(playerDataGetter) == "function" then
+            local infoOk, info = pcall(playerDataGetter)
+            if infoOk and type(info) == "table" then
+                gems = tonumber(info.gems) or 0
+            end
+        end
+
+        if gems == 0 and type(GetGems) == "function" then
+            local gemsOk, gemsValue = pcall(GetGems)
+            if gemsOk then
+                gems = tonumber(gemsValue) or 0
+            end
+        end
+
+        local startEpoch = tonumber(StartTime) or os.time()
+        local startAt = os.date("%Y-%m-%d %H:%M:%S", startEpoch)
+        local targetPTHT = tonumber(TotalPTHT) or 0
+        local startingPTHT = tonumber(StartCount) or 0
+        local currentPTHT = tonumber(PTHT) or startingPTHT
+
+        local payload = string.format([[
+{
+  "content": "%s",
+  "embeds": [{
+    "title": "🚀 PTHT Started - MythicalFist Version 1.5",
+    "color": %d,
+    "fields": [
+      {"name": "👤 Account", "value": "%s", "inline": true},
+      {"name": "🆔 UID", "value": "%s", "inline": true},
+      {"name": "🌍 World", "value": "%s", "inline": true},
+      {"name": "📐 World Size", "value": "%s", "inline": true},
+      {"name": "💎 Current Gems", "value": "%s", "inline": true},
+      {"name": "🔢 PTHT Target", "value": "%s", "inline": true},
+      {"name": "▶️ Starting PTHT", "value": "%s", "inline": true},
+      {"name": "📊 Current PTHT", "value": "%s", "inline": true},
+      {"name": "🕒 Start Time", "value": "%s", "inline": false}
+    ],
+    "image": {"url": "%s"},
+    "footer": {"text": "MythicalFist • PTHT Version 1.5"},
+    "timestamp": "%s"
+  }]
+}
+]],
+            Mention(),
+            ColorPTHT,
+            JsonEscape(account),
+            JsonEscape(uid),
+            JsonEscape(worldName),
+            JsonEscape(worldSize),
+            JsonEscape(FNum(gems)),
+            JsonEscape(tostring(targetPTHT)),
+            JsonEscape(tostring(startingPTHT)),
+            JsonEscape(tostring(currentPTHT)),
+            JsonEscape(startAt),
+            ImagePTHT,
+            os.date("!%Y-%m-%dT%H:%M:%SZ", startEpoch)
+        )
+
+        local response = MakeRequest(
+            WebhookUrl,
+            "POST",
+            {["Content-Type"] = "application/json"},
+            payload,
+            10000
+        )
+
+        if type(response) ~= "table" then
+            error("Invalid MakeRequest response.")
+        end
+
+        local status = tonumber(response.status) or 0
+        local errorFlag = response.error == true
+            or (type(response.error) == "string" and response.error ~= "")
+
+        if errorFlag or status < 200 or status >= 300 then
+            local detail = response.errorMessage or response.content or ("HTTP " .. tostring(status))
+            error("HTTP " .. tostring(status) .. " | " .. tostring(detail))
+        end
+
+        LogToConsole("`2[MythicalFist] Startup Webhook SUCCESS | HTTP " .. tostring(status))
+        return true
+    end)
+
+    if not ok then
+        LogToConsole("`4[MythicalFist] Startup Webhook FAILED | " .. tostring(result))
+        return false
+    end
+
+    return result == true
 end
 
 function SendDonePTHTWebhook()
@@ -1297,12 +1462,13 @@ function StartPTHT()
         LogToConsole("`9Turn On API io & os for Log PTHT")
         return
     end
-    if not (os or not WebhookPTHT) then
+    if WebhookPTHT and (type(os) ~= "table" or type(MakeRequest) ~= "function") then
         LogToConsole("`9Turn On API MakeRequest & os for Webhook")
         return
     end
     ScriptRunning = true
     StopRequested = false
+    PTHTStartWebhookSent = false
     local w = GetWorld()
     WorldName    = (w and w.name) or "Unknown"
     LogToConsole("`8Please Wait A Moment...")
@@ -1336,7 +1502,7 @@ function StartPTHT()
     if WebhookPTHT then
         PTHT_durations = {}
         PTHT_startTime = os and os.time() or 0
-        SendInfoPTHT()
+        LastPTHTWebhookCount = tonumber(SprayUWS) or 0
     end
     if AutoBuyCheats then
         SendPacket(2, "action|dialog_return\ndialog_name|buycheat\ndialog_name|cheats\nbuttonClicked|1\n")
@@ -1353,6 +1519,12 @@ function StartPTHT()
     Scanning()
     LogToConsole("`9[MythicalFist]`1 Scanning...")
     Sleep(200)
+    if WebhookPTHT and not PTHTStartWebhookSent and not StopRequested then
+        Sleep(math.max(0, tonumber(WebhookStartDelayMs) or 5000))
+        if not StopRequested then
+            SendPTHTStartWebhook()
+        end
+    end
     if type(TotalPTHT) == "number" then
         repeat
             Entering()
@@ -1408,8 +1580,8 @@ local defaultConfig = {
     Lonely        = false,
     AutoBuyCheats = true,
     AntiLag       = false,
-    WebhookPTHT   = false,
-    WebhookUrl    = "",
+    WebhookPTHT   = true,
+    WebhookUrl    = "https://discord.com/api/webhooks/1579016677754933338/pdn2UaaumePglo1fXKL8y7iVyqqls6l9_65Yda5gawDtK8M9pFVYH6oTAPN3Hhvdwhez",
     DiscordID     = 0
 }
 
