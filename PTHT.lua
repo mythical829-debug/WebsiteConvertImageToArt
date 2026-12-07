@@ -1814,8 +1814,8 @@ local CONFIG = {
 
 local SETTINGS = {
     Speed = 1.000,
-    Opacity = 1.000,
-    Density = 1.200
+    Opacity = 850,
+    Density = 1.000
 }
 
 local BRIGHT = 1.5
