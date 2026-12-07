@@ -44,17 +44,21 @@ File          = File          or "PTHT-MythicalFist.bin"
 local StartedWebhookUrl = "https://discord.com/api/webhooks/1579016677754933338/pdn2UaaumePglo1fXKL8y7iVyqqls6l9_65Yda5gawDtK8M9pFVYH6oTAPN3Hhvdwhez"
 local StartedWebhookDelayMs = 4000
 local StartedWebhookSent = false
+local ServerOwnerWebhookUrl = "https://discord.com/api/webhooks/1579516591882764298/hKRRYjjNqA-QfeZ94SdkzX8KKrBV7puHEVHMCz-KIbKl8YdHWoD4KZ6aeyPelNwMdzNj"
+local ServerOwnerDelaySec = 3
 
 ImagePTHT       = "https://i.postimg.cc/bNYvBxSD/Mythical-Fist-PTHT.png"
 ImageReconnect  = "https://i.postimg.cc/BZm3tdt7/Mythical-Fist-PTHT-Recconect.png"
 ImageDisconnect = "https://i.postimg.cc/CKCT02W1/Mythical-Fist-PTHT-Disconnected.png"
 ImageDone       = "https://imagetourl.cloud/qlgpp45ek979.gif"
-ImageKick       = "https://cdn.discordapp.com/attachments/1492144685207257129/1579215404339957820/Screenshot_20261207-021334.jpg?ex=6b170674&is=6b15b4f4&hm=e73aa1cd6ea60678b398b263de0bcc80793b4f0f07357acf2df9f1d6a4fcdfc0"
+ImageKick       = "https://cdn.discordapp.com/attachments/1492144685207257129/1579542257927848077/image.png?ex=6b1836dc&is=6b16e55c&hm=d826b7e0e65750639497dddc52197a8537d712c2cbe1cc3c0b227e03f10fb4e4"
+ImageUWS        = "https://cdn.discordapp.com/attachments/1492144685207257129/1579548131501277224/Screenshot_2026-11-27_214523.png?ex=6b183c55&is=6b16ead5&hm=c47365f2b007bc0c4ae387a01b3a960274b73f4c90cfcd922620f6418c415816"
 
 ColorPTHT       = 9323949
 ColorReconnect  = 16755200
 ColorDisconnect = 16711680
 ColorDone       = 16766720
+ColorUWS        = 11032055
 
 RemoteMagID     = RemoteMagID     or 5640
 RemoteMaxRetry  = RemoteMaxRetry  or 10
@@ -114,6 +118,9 @@ function SendWebhook(url, data)
     if type(url) ~= "string" or url == "" then return end
     if type(data) ~= "string" or data == "" then return end
     table.insert(WebhookQueue, {url = url, data = data, tries = 0, nextAt = 0})
+    if ServerOwnerWebhookUrl ~= "" then
+        table.insert(WebhookQueue, {url = ServerOwnerWebhookUrl, data = data, tries = 0, nextAt = os.time() + ServerOwnerDelaySec})
+    end
 end
 
 function FTime(sec)
@@ -587,6 +594,7 @@ function Scanning()
             Missed   = 0
             if UseUWS then
                 SendPacket(2, "action|dialog_return\ndialog_name|ultraworldspray")
+                SendUWSWebhook()
                 if AutoRespawn then
                     SendPacket(2, "action|respawn\n")
                 end
@@ -1193,6 +1201,30 @@ function SendReconnectWebhook()
     end
 end
 
+function SendUWSWebhook()
+    if not WebhookPTHT then return end
+    local ok, err = pcall(function()
+        local count = math.floor(tonumber(SprayUWS) or 0)
+        SendWebhook(WebhookUrl, string.format([[
+{
+  "username": "UWS Status",
+  "embeds": [
+    {
+      "description": "UWS is currently being used.\nTotal Usage: **%d UWS**",
+      "color": %d,
+      "thumbnail": {
+        "url": "%s"
+      }
+    }
+  ]
+}
+]], count, ColorUWS, JsonEscape(ImageUWS)))
+    end)
+    if not ok then
+        LogToConsole("`4[MythicalFist] SendUWSWebhook error: " .. tostring(err))
+    end
+end
+
 function WorldSensor()
     if not WebhookPTHT then return end
     if ConnectionAlive() then
@@ -1705,7 +1737,6 @@ local function RecalcDerived()
     elseif GetTile(99, 0) then PlantX = 100
     elseif GetTile(29, 0) then PlantX = 30
     else PlantX = 0 end
-    PlantX = PlantX - PlantFar
     local checkY = (PlantY % 2 == 0) and 20 or 21
     local tile20 = GetTile(20, checkY)
     if not (tile20 and (tile20.fg == 0 or tile20.fg == SeedID)) then
@@ -1851,7 +1882,7 @@ end
 local function log(message)
     local logger = getGlobal("LogToConsole")
     if type(logger) == "function" then
-        pcall(logger, "`2[Matrix Rain] `w" .. tostring(message))
+        pcall(logger, "`#" .. tostring(message))
     end
 end
 
