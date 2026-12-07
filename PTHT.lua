@@ -49,6 +49,8 @@ ImagePTHT       = "https://i.postimg.cc/bNYvBxSD/Mythical-Fist-PTHT.png"
 ImageReconnect  = "https://i.postimg.cc/BZm3tdt7/Mythical-Fist-PTHT-Recconect.png"
 ImageDisconnect = "https://i.postimg.cc/CKCT02W1/Mythical-Fist-PTHT-Disconnected.png"
 ImageDone       = "https://imagetourl.cloud/qlgpp45ek979.gif"
+ImageKick       = "https://cdn.discordapp.com/attachments/1492144685207257129/1579215404339957820/Screenshot_20261207-021334.jpg?ex=6b170674&is=6b15b4f4&hm=e73aa1cd6ea60678b398b263de0bcc80793b4f0f07357acf2df9f1d6a4fcdfc0"
+
 ColorPTHT       = 9323949
 ColorReconnect  = 16755200
 ColorDisconnect = 16711680
@@ -80,7 +82,7 @@ if not _G.MF_WebhookDispatcherRunning then
         while true do
             local job = table.remove(WebhookQueue, 1)
             if job then
-                local now = os.time()
+                local now  = os.time()
                 if (job.nextAt or 0) <= now then
                     local ok, res = pcall(MakeRequest, job.url, "POST", {
                         ["Content-Type"] = "application/json"
@@ -190,6 +192,7 @@ function SendKickWebhook(wname, ping, msg)
     if not WebhookPTHT then return end
     local ok, err = pcall(function()
         local uptime = StartTime and FTime(os.time() - StartTime) or "N/A"
+        local pingInt = math.floor(tonumber(ping) or 0)
         local cleanMsg = tostring(msg or ""):gsub("`.", "")
         if #cleanMsg > 300 then cleanMsg = cleanMsg:sub(1, 300) .. "..." end
         SendWebhook(WebhookUrl, string.format([[
@@ -208,10 +211,15 @@ function SendKickWebhook(wname, ping, msg)
       {"name": "⏳ Uptime", "value": "%s", "inline": true},
       {"name": "📝 Message", "value": "%s", "inline": false}
     ],
+    "image": {"url": "%s"},
     "footer": {"text": "MythicalFist • Kick Sensor"}
   }]
 }
-]], Mention(), ColorDisconnect, JsonEscape(Nick or "Unknown"), JsonEscape(wname or "Unknown"), ping, KickCount or 0, os.date("%H:%M"), uptime, JsonEscape(cleanMsg)))
+]],
+            Mention(), ColorDisconnect,
+            JsonEscape(Nick or "Unknown"), JsonEscape(wname or "Unknown"),
+            pingInt, KickCount or 0, os.date("%H:%M"), uptime,
+            JsonEscape(cleanMsg), JsonEscape(ImageKick or "")))
     end)
     if not ok then
         LogToConsole("`4[MythicalFist] SendKickWebhook error: " .. tostring(err))
@@ -233,7 +241,7 @@ function HandleKickSensor(msg)
     PauseAfterKick = true
     KickPause      = true
     KickPauseUntil = now + math.max(1, tonumber(KickHoldSeconds) or 8)
-    LogToConsole("`4[MythicalFist] `1Kick detected! Holding " .. tostring(KickHoldSeconds) .. "s | Ping: `2" .. ping .. "ms")
+    LogToConsole("`4[MythicalFist]`1Kick detected! Holding " .. tostring(KickHoldSeconds) .. "s | Ping: `2" .. ping .. "ms")
     SendKickWebhook(wname, ping, msg)
 end
 
@@ -250,12 +258,50 @@ function KickPauseGate()
     return true
 end
 
+LockedNick = LockedNick or ""
+
+local function RefreshLockedNick()
+    local ok, me = pcall(GetLocal)
+    if ok and type(me) == "table" and type(me.name) == "string" and me.name ~= "" then
+        local clean = me.name:gsub("`(%S)", ""):match("%S+")
+        if clean and clean ~= "" then
+            LockedNick = clean
+            Nick = Nick or clean
+        end
+    end
+end
+
+local function IsIgnoredChatSource(msg)
+    if type(msg) ~= "string" then return true end
+    local plain = msg:gsub("`.", "")
+    if plain:find("^CP:", 1, true) then return true end
+    if LockedNick ~= "" then
+        local esc = LockedNick:gsub("%p", "%%%0")
+        if plain:find("<" .. esc, 1, false) then return true end
+    end
+    return false
+end
+
+local function IsRealServerKick(msg)
+    if type(msg) ~= "string" then return false end
+    if IsIgnoredChatSource(msg) then return false end
+    local plain = msg:gsub("`.", "")
+    local low = plain:lower()
+    local hasKickWord = low:find("kicks", 1, true) or low:find("kicked", 1, true)
+    if not hasKickWord then return false end
+    if plain:find("for cheating of type", 1, true)
+       or plain:find("@Anticheat", 1, true)
+       or plain:find("Anticheat-System", 1, true)
+       or plain:find("@System", 1, true) then
+        return true
+    end
+    return false
+end
 
 function onvariant(var)
     if type(var) ~= "table" then return false end
     if var[0] == "OnConsoleMessage" and type(var[1]) == "string" then
-        local lowMsg = var[1]:lower()
-        if lowMsg:find("kicks", 1, true) or lowMsg:find("kicked", 1, true) then
+        if IsRealServerKick(var[1]) then
             HandleKickSensor(var[1])
         end
     end
@@ -271,8 +317,9 @@ function onvariant(var)
         SendPacket(2, "action|dialog_return\ndialog_name|cheats\ncheck_autoremote|1\ncheck_gems|1\ncheck_lonely|" .. (CheckLonely or 0) .. "\n")
     elseif var[0] == "OnTalkBubble" and type(var[2]) == "string" and var[2]:find("The MAGPLANT 5000 is empty") then
         Missed = (Missed or 0) + 6
-    elseif var[0] == "OnConsoleMessage" and type(var[1]) == "string" and var[1]:find("for cheating of type:") then
-        if Nick and var[1]:find(Nick) then
+    elseif var[0] == "OnConsoleMessage" and type(var[1]) == "string" and var[1]:find("for cheating of type:", 1, true) then
+        local who = (LockedNick ~= "" and LockedNick) or Nick
+        if who and var[1]:find(who, 1, true) then
             PauseAfterKick = true
         end
     end
@@ -306,7 +353,7 @@ function DoConsume()
         })
         Sleep(500)
     end
-    LogToConsole(string.format("`9[MythicalFist] `1Auto Consume! On Position X : `2%d, `1Y : `2%d", cx, cy))
+    LogToConsole(string.format("`9[MythicalFist]`1Auto Consume! On Position X : `2%d,`1Y : `2%d", cx, cy))
 end
 
 function CheckConsume()
@@ -336,7 +383,7 @@ function AutoTakeConsumables()
                     if not TelePath(VendingX, VendingY) then return false end
                     SendPacketRaw(false, {
                         type  = 3, value = 32,
-                        px    = VendingX, py = VendingY,
+                        px    = VendingX,  py = VendingY,
                         x     = VendingX * 32, y = VendingY * 32
                     })
                     Sleep(200)
@@ -344,7 +391,7 @@ function AutoTakeConsumables()
                     Sleep(500)
                     SendPacket(2, "action|dialog_return\ndialog_name|vend_buyconfirm|\nx|" .. VendingX .. "|\ny|" .. VendingY .. "|\nbuyamount|250|\n")
                     if inv(itemID) > 0 then
-                        LogToConsole("`9[MythicalFist] `2Successfully Take UWS!... ID=" .. itemID)
+                        LogToConsole("`9[MythicalFist]`2Successfully Take UWS!... ID=" .. itemID)
                         berhasil = true
                     end
                     Sleep(DelayTake)
@@ -363,7 +410,7 @@ function AutoTakeConsumables()
                             end
                             Sleep(DelayTake)
                             if inv(itemID) > 0 then
-                                LogToConsole("`9[MythicalFist] `2Successfully Take UWS!... ID=" .. itemID)
+                                LogToConsole("`9[MythicalFist]`2Successfully Take UWS!... ID=" .. itemID)
                                 berhasil = true
                             end
                             if not ghost then
@@ -580,11 +627,11 @@ end
 
 function GetRemote()
     if inv(RemoteMagID) > 0 then
-        LogToConsole("`9[MythicalFist] `2Remote Magplant already in inventory.")
+        LogToConsole("`9[MythicalFist]`2Remote Magplant already in inventory.")
         return true
     end
     if not Mag or not Mag[Now] then
-        LogToConsole("`4[MythicalFist] `1No magplant detected, cannot take remote.")
+        LogToConsole("`4[MythicalFist]`1No magplant detected, cannot take remote.")
         return false
     end
     local maxAttempt = RemoteMaxRetry or 10
@@ -594,29 +641,29 @@ function GetRemote()
             Sleep(1000)
         else
             local magTile = Mag[Now]
-            LogToConsole("`9[MythicalFist] `1Taking Remote... `2" .. attempt .. "`1/`2" .. maxAttempt .. "`1")
+            LogToConsole("`9[MythicalFist]`1Taking Remote... `2" .. attempt .. "`1/`2" .. maxAttempt .. "`1")
             if not TelePath(magTile.x, magTile.y) then return false end
             Sleep(200)
             SendPacketRaw(false, {
                 type  = 3, value = 32,
                 px    = magTile.x, py = magTile.y,
-                x     = magTile.x * 32, y = magTile.y * 32
+                x     = magTile.x * 32, y  = magTile.y * 32
             })
             Sleep(500)
             SendPacket(2,
-                "action|dialog_return\ndialog_name|magplant_edit\n" ..
-                "x|" .. magTile.x .. "|\ny|" .. magTile.y .. "|\nbuttonClicked|getRemote"
+             "action|dialog_return\ndialog_name|magplant_edit\n" ..
+             "x|" .. magTile.x .. "|\ny|" .. magTile.y .. "|\nbuttonClicked|getRemote"
             )
             Sleep(3000)
             if inv(RemoteMagID) > 0 then
-                LogToConsole("`9[MythicalFist] `2Remote Magplant successfully taken.")
+                LogToConsole("`9[MythicalFist]`2Remote Magplant successfully taken.")
                 return true
             end
-            LogToConsole("`4[MythicalFist] `1Remote not detected in inventory, retrying...")
+            LogToConsole("`4[MythicalFist]`1Remote not detected in inventory, retrying...")
             Sleep(1000)
         end
     end
-    LogToConsole("`4[MythicalFist] `1Remote failed after " .. maxAttempt .. " attempts, switching magplant.")
+    LogToConsole("`4[MythicalFist]`1Remote failed after " .. maxAttempt .. " attempts, switching magplant.")
     if Mag and #Mag > 0 then
         Now = Now < #Mag and Now + 1 or 1
     end
@@ -692,9 +739,7 @@ function TelePath(tx, ty, triggerRange)
         LogToConsole("[TelePath] not in world, fallback to original")
         return false
     end
-
     if not KickPauseGate() then return false end
-
     local player = GetLocal()
     if player and player.pos then
         local px = math.floor(player.pos.x / 32)
@@ -707,11 +752,9 @@ function TelePath(tx, ty, triggerRange)
             ShortDelay = false
         end
     end
-
     if ShortDelay and not CheckTreeHarvest then
         return GoPath(nil, nil, nil, tx, ty)
     end
-
     local pl = GetLocal()
     if not pl or not pl.pos then
         LogToConsole("[TelePath] no local pos, fallback to original")
@@ -721,32 +764,25 @@ function TelePath(tx, ty, triggerRange)
         end
         return false
     end
-
     local cx = pl.pos.x // 32
     local cy = pl.pos.y // 32
     if cx == tx and cy == ty then
-        DelayPath = 0
         return true
     end
-
     local steps = 0
     local noProgressCount = 0
-
     local function loopDiizinkan(s)
         if TELEPATH_MAX_STEPS and TELEPATH_MAX_STEPS > 0 then
             return s < TELEPATH_MAX_STEPS
         end
         return true
     end
-
     while (cx ~= tx or cy ~= ty) and InWorld() and not StopRequested and loopDiizinkan(steps) do
         if not KickPauseGate() then return false end
-
         steps = steps + 1
         local dx = tx - cx
         local dy = ty - cy
         local nx, ny = cx, cy
-
         if math.abs(dx) >= math.abs(dy) then
             local step = math.min(TELEPATH_STEP_SIZE, math.abs(dx))
             nx = cx + sign(dx) * step
@@ -754,10 +790,8 @@ function TelePath(tx, ty, triggerRange)
             local step = math.min(TELEPATH_STEP_SIZE, math.abs(dy))
             ny = cy + sign(dy) * step
         end
-
         if not gOgOPath(nx, ny) then return false end
         Sleep(ShortDelay and DelayShortPath or DelayPath)
-
         local tryCount = 0
         local sampai = false
         while tryCount < TELEPATH_TRY_PER_STEP and InWorld() and not StopRequested do
@@ -769,7 +803,6 @@ function TelePath(tx, ty, triggerRange)
             end
             tryCount = tryCount + 1
         end
-
         if sampai then
             cx, cy = nx, ny
             noProgressCount = 0
@@ -791,7 +824,6 @@ function TelePath(tx, ty, triggerRange)
                     try2 = try2 + 1
                 end
             end
-
             if altBerhasil then
                 noProgressCount = 0
             else
@@ -802,7 +834,6 @@ function TelePath(tx, ty, triggerRange)
                 ))
             end
         end
-
         if noProgressCount >= TELEPATH_NO_PROGRESS_LIMIT then
             if TELEPATH_FALLBACK then
                 _origFindPath(tx, ty, 520)
@@ -810,10 +841,8 @@ function TelePath(tx, ty, triggerRange)
             end
             return false
         end
-
         Sleep(10)
     end
-
     if cx ~= tx or cy ~= ty then
         if TELEPATH_MAX_STEPS > 0 and steps >= TELEPATH_MAX_STEPS then
             LogToConsole(string.format(
@@ -827,7 +856,6 @@ function TelePath(tx, ty, triggerRange)
         end
         return false
     end
-
     return true
 end
 
@@ -859,7 +887,7 @@ function Loop()
     end
     if Plant and inv(RemoteMagID) < 1 then
         RemoteEmpty = true
-        LogToConsole("`4[MythicalFist] `1Remote Magplant missing, retaking remote...")
+        LogToConsole("`4[MythicalFist]`1Remote Magplant missing, retaking remote...")
         return
     end
     if VerticalPlant then
@@ -911,7 +939,7 @@ function Loop()
             if last_col ~= x then
                 local startY = arahBawah and ordered[1].y or ordered[#ordered].y
                 LogToConsole(string.format(
-                    "`9[MythicalFist] `1%s At X:`2 %d`1 Y:`2 %d `6(%s)",
+                    "`9[MythicalFist]`1%s At X: `2%d`1 Y: `2%d`6(%s)",
                     Plant and "Planting" or "Harvesting",
                     x, startY,
                     arahBawah and "MythicalFist" or "MythicalFist"
@@ -993,7 +1021,7 @@ function Loop()
     end
     if Plant and PTHT ~= SprayUWS then
         PTHT = PTHT + 1
-        SendPacket(2, "action|input\n|text|`9[MythicalFist] `2 Succes `9" .. PTHT .. " `0PTHT  `#The next process has been completed (party)")
+        SendPacket(2, "action|input\n|text|`9[MythicalFist]`2 Succes `9" .. PTHT .. "`0PTHT `#The next process has been completed (party)")
     end
 end
 
@@ -1022,18 +1050,27 @@ function SendInfoPTHT()
         local magTotal = type(Mag) == "table" and #Mag or 0
         local nowIdx   = tonumber(Now) or 1
         SendWebhook(WebhookUrl, string.format([[
-{"content":"%s","embeds":[{"title":"<a:bpurplecrown:1387188334123814932> MythicalFist - PTHT Version 1.5 <a:bpurplecrown:1387188334123814932> ","color":%d,"image":{"url":"%s"},"fields":[
-{"name":"👤 Account","value":"%s","inline":false},
-{"name":"🌍 World","value":"%s","inline":false},
-{"name":"🌱 Magplant","value":"%d / %d","inline":false},
-{"name":"🔢 PTHT Count","value":"%d / %d","inline":false},
-{"name":"🍀 Consumables","value":"%s Songpyeon %s Clover","inline":false},
-{"name":"💎 Current Gems","value":"%s","inline":false},
-{"name":"🧪 UWS","value":"%s !","inline":false},
-{"name":"⏱️ Avg. Time PTHT","value":"%s","inline":false},
-{"name":"⏳ Uptime","value":"%s","inline":false}],
-"footer":{"text":"Script Is Free For ALL! | (Today At %s)"}
-}]}]],
+{
+  "content": "%s",
+  "embeds":[{
+    "title": "<a:bpurplecrown:1387188334123814932> MythicalFist - PTHT Version 1.5 <a:bpurplecrown:1387188334123814932>",
+    "color": %d,
+    "image": {"url": "%s"},
+    "fields":[
+      {"name": "👤 Account", "value": "%s", "inline": false},
+      {"name": "🌍 World", "value": "%s", "inline": false},
+      {"name": "🌱 Magplant", "value": "%d / %d", "inline": false},
+      {"name": "🔢 PTHT Count", "value": "%d / %d", "inline": false},
+      {"name": "🍀 Consumables", "value": "%s Songpyeon %s Clover", "inline": false},
+      {"name": "💎 Current Gems", "value": "%s", "inline": false},
+      {"name": "🧪 UWS", "value": "%s !", "inline": false},
+      {"name": "⏱️ Avg. Time PTHT", "value": "%s", "inline": false},
+      {"name": "⏳ Uptime", "value": "%s", "inline": false}
+    ],
+    "footer": {"text": "Script Is Free For ALL! | (Today At %s)"}
+  }]
+}
+]],
             Mention(),
             ColorPTHT, ImagePTHT,
             JsonEscape(Nick or "Unknown"), JsonEscape(WorldName or "Unknown"),
@@ -1066,7 +1103,7 @@ function SendDonePTHTWebhook()
   "content": "%s",
   "embeds": [{
     "title": "🎉 ALL PTHT DONE!",
-    "description": "✅ Successfully completed **%d** PTHT cycles. Great job!",
+    "description": "✅ Successfully completed %d PTHT cycles. Great job!",
     "color": %d,
     "fields": [
       {"name": "👤 Account", "value": "%s", "inline": true},
@@ -1237,7 +1274,6 @@ function Entering()
         return
     end
     WorldSensor()
-
     if not InWorld() then
         Sukses = false
         Sleep(2000)
@@ -1296,41 +1332,33 @@ function Entering()
     end
 end
 
-
 local function SendStartedPTHTWebhook()
     if StartedWebhookSent then return false end
     StartedWebhookSent = true
-
     if type(StartedWebhookUrl) ~= "string" or StartedWebhookUrl == "" then
         if type(LogToConsole) == "function" then
             pcall(LogToConsole, "`4[MythicalFist] Started webhook URL is empty")
         end
         return false
     end
-
     local player
     local okPlayer, playerResult = pcall(GetLocal)
     if okPlayer and type(playerResult) == "table" then player = playerResult end
-
     local world
     local okWorld, worldResult = pcall(GetWorld)
     if okWorld and type(worldResult) == "table" then world = worldResult end
-
     local account = Nick or (player and player.name) or "Unknown"
     account = tostring(account):gsub("`%S", "")
-
     local uid = "Unavailable"
     local rawUID
     if player then
         rawUID = player.userid or player.userID or player.uid or player.accountID or player.accountid
     end
-
     local worldName = (world and world.name) or WorldName or "Unknown"
     local worldSize = "Unavailable"
     if world and tonumber(world.width) and tonumber(world.height) then
         worldSize = tostring(world.width) .. " x " .. tostring(world.height)
     end
-
     local gems = 0
     local infoFunction = (Windows and GetPlayerInfo) or GetPlayerItems
     if type(infoFunction) == "function" then
@@ -1339,7 +1367,6 @@ local function SendStartedPTHTWebhook()
             gems = tonumber(info.gems) or 0
         end
     end
-
     if rawUID == nil and type(GetPlayerInfo) == "function" then
         local okUID, infoUID = pcall(GetPlayerInfo)
         if okUID and type(infoUID) == "table" then
@@ -1347,14 +1374,11 @@ local function SendStartedPTHTWebhook()
                 or infoUID.accountID or infoUID.accountid
         end
     end
-
     if rawUID ~= nil then uid = tostring(rawUID) end
-
     local startedAt = tonumber(StartTime) or os.time()
     local startedAtText = os.date("%Y-%m-%d %H:%M:%S", startedAt)
     local startCount = tonumber(StartCount) or 0
     local totalPTHT = tonumber(TotalPTHT) or 0
-
     local payload = string.format([[
 {
   "embeds": [{
@@ -1374,11 +1398,9 @@ local function SendStartedPTHTWebhook()
   }]
 }
 ]], JsonEscape(account), JsonEscape(uid), JsonEscape(worldName), JsonEscape(worldSize),
-        JsonEscape(FNum(gems)), JsonEscape(startedAtText),
-        JsonEscape(startCount), JsonEscape(totalPTHT))
-
+JsonEscape(FNum(gems)), JsonEscape(startedAtText),
+JsonEscape(startCount), JsonEscape(totalPTHT))
     Sleep(StartedWebhookDelayMs)
-
     local okRequest, response, requestError = pcall(
         MakeRequest,
         StartedWebhookUrl,
@@ -1387,14 +1409,12 @@ local function SendStartedPTHTWebhook()
         payload,
         10000
     )
-
     local status = (type(response) == "table") and tonumber(response.status) or 0
     local failed = (not okRequest)
         or type(response) ~= "table"
         or response.error == true
         or status < 200
         or status >= 300
-
     local logMessage
     if failed then
         local detail = requestError
@@ -1407,13 +1427,11 @@ local function SendStartedPTHTWebhook()
         logMessage = "`2[MythicalFist] Started webhook SUCCESS | HTTP: "
             .. tostring(status)
     end
-
     if type(LogToConsole) == "function" then
         pcall(LogToConsole, logMessage)
     elseif type(print) == "function" then
         pcall(print, logMessage)
     end
-
     return not failed
 end
 
@@ -1435,11 +1453,12 @@ function StartPTHT()
     Sleep(200)
     ChangeValue("[C] Modfly", true)
     ChangeValue("Fast fall shortcut (S / arrow down)", false)
-    Sukses        = true
+    Sukses = true
     DelayEntering = 8000
-    CheckLonely   = Lonely and 1 or 0
+    CheckLonely = Lonely and 1 or 0
     local me = GetLocal()
-    Nick          = me and me.name:gsub("`(%S)", ""):match("%S+") or "Unknown"
+    Nick = me and me.name:gsub("`(%S)", ""):match("%S+") or "Unknown"
+    if Nick ~= "Unknown" then LockedNick = Nick else RefreshLockedNick() end
     StartTime     = os and os.time() or 0
     SprayUWS      = StartCount
     RemoteEmpty   = true
@@ -1484,7 +1503,7 @@ function StartPTHT()
         repeat
             Entering()
             if PTHT >= TotalPTHT and not StopRequested then
-                LogToConsole("`9[MythicalFist] `1 ALL PTHT TOTAL " .. PTHT .. "X IS DONE!")
+                LogToConsole("`9[MythicalFist]`1 ALL PTHT TOTAL " .. PTHT .. "X IS DONE!")
                 Sleep(820)
                 if WebhookPTHT then
                     SendDonePTHTWebhook()
@@ -1546,8 +1565,8 @@ end
 
 local function serializeTable(tbl, indent)
     indent = indent or ""
-    local parts    = {"return {\n"}
-    local nextIndent = indent .. "  "
+    local parts    = { "return {\n" }
+    local nextIndent = indent .. "    "
     for k, v in pairs(tbl) do
         local key = (type(k) == "string" and k:match("^%a[%w_]*$")) and (k .. " = ") or ("[" .. tostring(k) .. "] = ")
         if type(v) == "number" then
@@ -1591,13 +1610,13 @@ function SaveConfig(path)
         DelayPath = DelayPath, DelayLongPath = DelayLongPath,
         MaxRadius = MaxRadius, DelayPlant = DelayPlant, DelayHarvest = DelayHarvest,
         UseMRAY = UseMRAY, UseUWS = UseUWS, DelayUWS = DelayUWS,
-        TakeUWS = TakeUWS, UseVending = UseVending,
+        TakeUWS  = TakeUWS, UseVending = UseVending,
         VendingX = VendingX, VendingY = VendingY, DelayTake = DelayTake,
         ConsumeLucky = ConsumeLucky, AutoRespawn = AutoRespawn,
         PointX = PointX, PointY = PointY, MissTree = MissTree,
         MirrorPlant = MirrorPlant, Radio = Radio, Lonely = Lonely,
         AutoBuyCheats = AutoBuyCheats, AntiLag = AntiLag,
-        WebhookPTHT = WebhookPTHT, WebhookUrl = WebhookUrl, DiscordID = DiscordID
+        WebhookPTHT = WebhookPTHT, WebhookUrl  = WebhookUrl, DiscordID = DiscordID
     }
     local content  = serializeTable(cfg)
     local paths    = getSavePaths(path)
@@ -1737,7 +1756,7 @@ function ApplyGUI()
     VerticalPlant = VerticalPlant and true or false
     BackgroundID  = tonumber(BackgroundID)  or BackgroundID
     StartCount    = tonumber(StartCount)    or StartCount
-    TotalPTHT     = tonumber(TotalPTHT)    or TotalPTHT
+    TotalPTHT     = tonumber(TotalPTHT)     or TotalPTHT
     PlantY        = tonumber(PlantY)        or PlantY
     DelayPath     = tonumber(DelayPath)     or DelayPath
     DelayLongPath = tonumber(DelayLongPath) or DelayLongPath
@@ -1751,7 +1770,7 @@ function ApplyGUI()
     UseVending    = UseVending    and true or false
     VendingX      = tonumber(VendingX)      or VendingX
     VendingY      = tonumber(VendingY)      or VendingY
-    DelayTake     = DelayTake               or 1000
+    DelayTake     = DelayTake                or 1000
     ConsumeLucky  = ConsumeLucky  and true or false
     AutoRespawn   = AutoRespawn   and true or false
     PointX        = tonumber(PointX)        or PointX
@@ -1776,20 +1795,17 @@ function PTHT_GUI()
     GUI_tab  = GUI_tab or "FARM"
     local ok = ImGui.Begin("\xef\x94\xa1 PTHT - MythicalFist Version 1.5 <Edition VIP> \xef\x94\xa1")
     if not ok then ImGui.End(); return end
-
     local function commas(n)
         local s = tostring(math.floor(tonumber(n) or 0))
         local r = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
         return (r:gsub("^,", ""))
     end
-
     local uname = Nick or "Guest"
     local okl, me = pcall(GetLocal)
     if okl and type(me) == "table" and type(me.name) == "string" and me.name ~= "" then
         uname = me.name:gsub("`(%S)", ""):match("%S+") or uname
     end
     ImGui.Text("\xef\x84\x98 Welcome Back " .. tostring(uname))
-
     local done  = tonumber(SprayUWS) or 0
     local total = tonumber(TotalPTHT) or 0
     local frac  = (total > 0) and (done / total) or 0
@@ -1806,7 +1822,6 @@ function PTHT_GUI()
         ImGui.Text("\xef\x82\x80 PTHT [" .. string.rep("#", filled) .. string.rep("-", width - filled) .. "] " .. overlay)
     end
     ImGui.Text(string.format("\xef\x81\x98 Done: %d%%   \xef\x89\x92 Remaining: %d%%", pct, 100 - pct))
-
     local gems = 0
     local okp, pi = pcall(Windows and GetPlayerInfo or GetPlayerItems)
     if okp and type(pi) == "table" then gems = tonumber(pi.gems) or 0 end
@@ -1817,7 +1832,6 @@ function PTHT_GUI()
         songN   = inv(1056) or 0
     end)
     ImGui.Text(string.format("\xef\x8e\xa5 Gems: %s   \xef\x96\xbd UWS: %d  |  \xef\x81\xac Clover: %d   \xef\x95\xa4 Songpyeon: %d", commas(gems), uwsN, cloverN, songN))
-
     local wname = "-"
     local wsize = "-"
     local okw, w = pcall(GetWorld)
@@ -1840,7 +1854,6 @@ function PTHT_GUI()
     local magCount = (type(Mag) == "table") and #Mag or 0
     ImGui.Text(string.format("\xef\x87\xab Net: %s   \xef\x82\xac World: %s   \xef\x81\xb6 Mag: %d   \xef\x8c\x9e Size: %s", connText:upper(), wname, magCount, wsize))
     ImGui.Separator()
-
     if ImGui.Button(GUI_tab == "FARM"    and "\xef\x93\x98 [FARM]"    or "\xef\x93\x98 FARM")    then GUI_tab = "FARM"    end; ImGui.SameLine()
     if ImGui.Button(GUI_tab == "PATH"    and "\xef\x93\x97 [PATH]"    or "\xef\x93\x97 PATH")    then GUI_tab = "PATH"    end; ImGui.SameLine()
     if ImGui.Button(GUI_tab == "UWS"     and "\xef\x96\xbd [UWS]"     or "\xef\x96\xbd UWS")     then GUI_tab = "UWS"     end; ImGui.SameLine()
@@ -1849,7 +1862,6 @@ function PTHT_GUI()
     if ImGui.Button(GUI_tab == "SYSTEM"  and "\xef\x87\x9e [SYSTEM]"  or "\xef\x87\x9e SYSTEM")  then GUI_tab = "SYSTEM"  end; ImGui.SameLine()
     if ImGui.Button(GUI_tab == "CONFIG"  and "\xef\x81\xbc [CONFIG]"  or "\xef\x81\xbc CONFIG")  then GUI_tab = "CONFIG"  end
     ImGui.Separator()
-
     if GUI_tab == "FARM" then
         ImGui.Text("\xef\x93\x98 Seed & Background")
         local chSeed, newSeed = ImGui.InputInt("\xef\x81\xac SeedID", SeedID or 16149)
@@ -1858,7 +1870,6 @@ function PTHT_GUI()
         if chBg then BackgroundID = newBg end
         local chVp, newVp = ImGui.Checkbox("\xef\x8c\xb8 VerticalPlant", VerticalPlant == nil and true or VerticalPlant)
         if chVp then VerticalPlant = newVp end
-
         ImGui.Separator()
         ImGui.Text("\xef\x8f\x85 Positions")
         local chPlantY, newPlantY = ImGui.InputInt("\xef\x81\x81 PlantY", PlantY or 0)
@@ -1871,7 +1882,6 @@ function PTHT_GUI()
                 TextOverlay("`4[MythicalFist] Cannot read local position")
             end
         end
-
         ImGui.Separator()
         ImGui.Text("\xef\x8b\xb2 PTHT Count & Timing")
         local chSc, newSc = ImGui.InputInt("\xef\x81\x8b StartCount", StartCount or 0)
@@ -1882,7 +1892,6 @@ function PTHT_GUI()
         if chDp then DelayPlant = math.max(0, newDp) end
         local chDh, newDh = ImGui.InputInt("\xef\x89\x93 DelayHarvest (ms)", DelayHarvest or 200)
         if chDh then DelayHarvest = math.max(0, newDh) end
-
         ImGui.Separator()
         ImGui.Text("\xef\x9b\x9e Hand & Miss Tree")
         local chMray, newMray = ImGui.Checkbox("\xef\x83\xa7 UseMRAY", UseMRAY == nil and true or UseMRAY)
@@ -1892,7 +1901,6 @@ function PTHT_GUI()
         if chMiss then MissTree = math.max(0, newMiss) end
         local chConsume, newConsume = ImGui.Checkbox("\xef\x95\xa4 Consume Lucky & Songpyeon", ConsumeLucky == nil and false or ConsumeLucky)
         if chConsume then ConsumeLucky = newConsume end
-
     elseif GUI_tab == "PATH" then
         ImGui.Text("\xef\x93\x97 FindPath Timing")
         local chDfp, newDfp = ImGui.InputInt("\xef\x80\x97 Delay Path", DelayPath or 50)
@@ -1901,14 +1909,12 @@ function PTHT_GUI()
         if chMsp then DelayLongPath = math.max(0, newMsp) end
         local chMr, newMr = ImGui.InputInt("\xef\x85\x80 Max Radius", MaxRadius or 10)
         if chMr then MaxRadius = math.max(0, newMr) end
-
     elseif GUI_tab == "UWS" then
         ImGui.Text("\xef\x96\xbd UWS Setting")
         local chUws, newUws = ImGui.Checkbox("\xef\x83\xa7 UseUWS", UseUWS == nil and false or UseUWS)
         if chUws then UseUWS = newUws end
         local chDu, newDu = ImGui.InputInt("\xef\x80\x97 DelayUWS (ms)", DelayUWS or 10500)
         if chDu then DelayUWS = math.max(0, newDu) end
-
         ImGui.Separator()
         ImGui.Text("\xef\x81\xba Auto Take UWS")
         local chTake, newTake = ImGui.Checkbox("\xef\x80\x99 TakeUWS", TakeUWS == nil and false or TakeUWS)
@@ -1928,7 +1934,6 @@ function PTHT_GUI()
                 TextOverlay("`4[MythicalFist] Cannot read local position")
             end
         end
-
     elseif GUI_tab == "RESPAWN" then
         ImGui.Text("\xef\x88\x9e Auto Respawn (With CheckPoint XY)")
         ImGui.Text("\xef\x81\xb1 note: turn off modfly")
@@ -1947,7 +1952,6 @@ function PTHT_GUI()
                 TextOverlay("`4[MythicalFist] Cannot read local position")
             end
         end
-
     elseif GUI_tab == "WEBHOOK" then
         ImGui.Text("\xef\x87\x98 Webhook Setting")
         local chWeb, newWeb = ImGui.Checkbox("\xef\x83\xb3 Enable WebhookPTHT", WebhookPTHT == nil and true or WebhookPTHT)
@@ -1956,7 +1960,6 @@ function PTHT_GUI()
         if chWu then WebhookUrl = newWu end
         local chDid, newDid = ImGui.InputText("\xef\x87\xba Discord ID (mention)", tostring(DiscordID or 0), 256)
         if chDid then DiscordID = newDid end
-
     elseif GUI_tab == "SYSTEM" then
         ImGui.Text("\xef\x87\x9e Other Setting")
         local chMirror, newMirror = ImGui.Checkbox("\xef\x83\x80 SecondAcc (2acc)", MirrorPlant == nil and false or MirrorPlant)
@@ -1969,17 +1972,14 @@ function PTHT_GUI()
         if chAntilag then AntiLag = newAntilag; ActiveLag() end
         local chAutobuy, newAutobuy = ImGui.Checkbox("\xef\x81\xba AutoBuyCheats", AutoBuyCheats == nil and true or AutoBuyCheats)
         if chAutobuy then AutoBuyCheats = newAutobuy end
-
     elseif GUI_tab == "CONFIG" then
         if ImGui.Button("\xef\x83\x87 Save")     then SaveConfig(ConfigPath) end; ImGui.SameLine()
         if ImGui.Button("\xef\x81\xbc Load")     then LoadConfig(ConfigPath) end; ImGui.SameLine()
         if ImGui.Button("\xef\x83\xa2 Defaults") then ResetDefaults()        end
-
         ImGui.Separator()
         ImGui.Text("\xef\x85\x9c Config File")
         local chPath, newPath = ImGui.InputText("##configpath", ConfigPath or "", 256)
         if chPath then ConfigPath = newPath end
-
         ImGui.Separator()
         ImGui.Text("\xef\x84\x89 Device")
         local chAnd, newAnd = ImGui.Checkbox("\xef\x8f\x8d Android", Android or false)
@@ -1988,7 +1988,6 @@ function PTHT_GUI()
         local chWin, newWin = ImGui.Checkbox("\xef\x84\x88 Windows", Windows or false)
         if chWin then Windows = newWin end
     end
-
     ImGui.Separator()
     if not ScriptRunning then
         if ImGui.Button("\xef\x81\x8b START PTHT") then
@@ -2007,10 +2006,10 @@ function PTHT_GUI()
         end
     end
     ImGui.Text("\xef\x85\x9c Config: " .. tostring(ConfigPath) .. "   \xef\x81\x81 PlantY: " .. tostring(PlantY or "-"))
-
     ImGui.End()
 end
 
 AddHook("OnDraw", "PTHT_GUI", PTHT_GUI)
+RefreshLockedNick()
 LoadConfig(ConfigPath)
 StartConnectionMonitor()
