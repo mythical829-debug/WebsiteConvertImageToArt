@@ -1021,7 +1021,7 @@ function Loop()
     end
     if Plant and PTHT ~= SprayUWS then
         PTHT = PTHT + 1
-        SendPacket(2, "action|input\n|text|`9[MythicalFist]`2 Succes `9" .. PTHT .. "`0PTHT `#The next process has been completed (party)")
+        SendPacket(2, "action|input\n|text|`9[ `4Dr.MythicalFist `9] `2Succes `#" .. PTHT .. " `5PTHT `9#Thank You for Using This Script. (party)")
     end
 end
 
@@ -1790,11 +1790,451 @@ function ApplyGUI()
     if TextOverlay then TextOverlay("`2[MythicalFist] Settings applied to script") end
 end
 
-function PTHT_GUI()
+local ENV = _ENV
+local unpack = table.unpack or unpack
+
+local CONFIG = {
+    WINDOW_WIDTH = 760,
+    WINDOW_HEIGHT = 460,
+    WINDOW_X = 100,
+    WINDOW_Y = 100,
+    COLUMN_GAP = 18,
+    MAX_COLUMNS = 64,
+    LINE_HEIGHT = 15,
+    MIN_SPEED = 65,
+    MAX_SPEED = 165,
+    MIN_LENGTH = 8,
+    MAX_LENGTH = 15,
+    GLYPH_REFRESH = 0.12,
+    BACKGROUND_ALPHA = 255,
+    BODY_TOP = 26,
+    SIDE_PAD = 8,
+    BOTTOM_PAD = 6
+}
+
+local SETTINGS = {
+    Speed = 1.000,
+    Opacity = 1.500,
+    Density = 1.200
+}
+
+local BRIGHT = 1.5
+local GLYPHS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ#$%&*+-"
+local streams = {}
+local contentWidth, contentHeight = 0, 0
+local lastDensity = SETTINGS.Density
+local lastTime
+local drawModes = {}
+local drawMethods = {}
+local cachedDrawList
+local textCallMode
+local rectFillMode
+local textCallDiagnostic = {}
+local uiModes = {}
+local drawListAvailable = false
+local rectDrawn = false
+local sourceLogged = false
+local rainActive = true
+local errorReported = false
+
+local function getGlobal(name)
+    local ok, value = pcall(function() return ENV[name] end)
+    if ok then return value end
+end
+
+local function safeGet(object, key)
+    if object == nil then return nil end
+    local ok, value = pcall(function() return object[key] end)
+    if ok then return value end
+end
+
+local function log(message)
+    local logger = getGlobal("LogToConsole")
+    if type(logger) == "function" then
+        pcall(logger, "`2[Matrix Rain] `w" .. tostring(message))
+    end
+end
+
+local function clamp255(v)
+    v = math.floor(v + 0.5)
+    if v < 0 then return 0 end
+    if v > 255 then return 255 end
+    return v
+end
+
+local function rgba(r, g, b, a)
+    return clamp255(r) + clamp255(g) * 256 + clamp255(b) * 65536 + clamp255(a) * 16777216
+end
+
+local function glow(r, g, b, a)
+    return rgba(r * BRIGHT, g * BRIGHT, b * BRIGHT, a)
+end
+
+local HEAD_COLOR = glow(190, 255, 205, 255)
+local BG_COLOR = rgba(0, 0, 0, CONFIG.BACKGROUND_ALPHA)
+
+local function randomGlyph()
+    local index = math.random(1, #GLYPHS)
+    return GLYPHS:sub(index, index)
+end
+
+local function makeStream(x, y)
+    local length = math.random(CONFIG.MIN_LENGTH, CONFIG.MAX_LENGTH)
+    local glyphs = {}
+    for i = 1, length do glyphs[i] = randomGlyph() end
+    return {
+        x = x,
+        y = y,
+        speed = math.random(CONFIG.MIN_SPEED, CONFIG.MAX_SPEED),
+        length = length,
+        glyphs = glyphs,
+        refresh = math.random() * CONFIG.GLYPH_REFRESH
+    }
+end
+
+local function buildStreams(width, height)
+    streams = {}
+    local gap = math.max(4, CONFIG.COLUMN_GAP / SETTINGS.Density)
+    local maxCols = math.max(1, math.floor(CONFIG.MAX_COLUMNS * SETTINGS.Density))
+    local count = math.floor(width / gap)
+    count = math.max(1, math.min(maxCols, count))
+    local spacing = width / count
+    for i = 1, count do
+        local x = (i - 1) * spacing + spacing * 0.5
+        streams[i] = makeStream(x, math.random(-height, height))
+    end
+    contentWidth, contentHeight = width, height
+    lastDensity = SETTINGS.Density
+end
+
+local function callUI(name, ...)
+    local fn = safeGet(ImGui, name)
+    if type(fn) ~= "function" then return false end
+    local args = {...}
+    local mode = uiModes[name]
+    local function invoke(withSelf)
+        if withSelf then return pcall(fn, ImGui, unpack(args)) end
+        return pcall(fn, unpack(args))
+    end
+    if mode ~= nil then
+        local ok, a, b = invoke(mode)
+        if ok then return true, a, b end
+        uiModes[name] = nil
+    end
+    local ok, a, b = invoke(false)
+    if ok then uiModes[name] = false; return true, a, b end
+    ok, a, b = invoke(true)
+    if ok then uiModes[name] = true; return true, a, b end
+    return false
+end
+
+local function getPair(name)
+    local ok, x, y = callUI(name)
+    if not ok then return nil, nil end
+    if type(x) == "number" and type(y) == "number" then return x, y end
+    if type(x) == "table" or type(x) == "userdata" then
+        local px = tonumber(safeGet(x, "x"))
+        local py = tonumber(safeGet(x, "y"))
+        if px and py then return px, py end
+        if type(safeGet(x, 1)) == "number" and type(safeGet(x, 2)) == "number" then
+            return x[1], x[2]
+        end
+    end
+    return nil, nil
+end
+
+local function getDeltaTime(deltaTime)
+    local dt = tonumber(deltaTime)
+    if not dt or dt <= 0 then
+        local ok, now = callUI("GetTime")
+        if ok and type(now) == "number" then
+            if lastTime then dt = now - lastTime end
+            lastTime = now
+        end
+    end
+    if not dt or dt <= 0 then dt = 1 / 60 end
+    if dt > 0.05 then dt = 0.05 end
+    return dt
+end
+
+local function updateStream(stream, dt, height)
+    stream.y = stream.y + stream.speed * dt
+    stream.refresh = stream.refresh + dt
+    if stream.refresh >= CONFIG.GLYPH_REFRESH then
+        stream.refresh = stream.refresh - CONFIG.GLYPH_REFRESH
+        local changes = math.max(1, math.floor(stream.length * 0.2))
+        for i = 1, changes do
+            local index = math.random(1, stream.length)
+            stream.glyphs[index] = randomGlyph()
+        end
+    end
+    if stream.y - stream.length * CONFIG.LINE_HEIGHT > height then
+        local replacement = makeStream(stream.x, -math.random(20, math.max(40, math.floor(height * 0.65))))
+        stream.y = replacement.y
+        stream.speed = replacement.speed
+        stream.length = replacement.length
+        stream.glyphs = replacement.glyphs
+        stream.refresh = replacement.refresh
+    end
+end
+
+local function callDraw(drawList, methodName, ...)
+    if drawList ~= cachedDrawList then
+        cachedDrawList = drawList
+        drawModes = {}
+        drawMethods = {}
+        textCallMode = nil
+        rectFillMode = nil
+        textCallDiagnostic = {}
+    end
+    local method = drawMethods[methodName]
+    if not method then
+        method = safeGet(drawList, methodName)
+        if type(method) ~= "function" then return false end
+        drawMethods[methodName] = method
+    end
+    local args = {...}
+    local mode = drawModes[methodName]
+    local function invoke(withSelf)
+        if withSelf then return pcall(method, drawList, unpack(args)) end
+        return pcall(method, unpack(args))
+    end
+    if mode ~= nil then
+        if invoke(mode) then return true end
+        drawModes[methodName] = nil
+    end
+    if invoke(false) then drawModes[methodName] = false; return true end
+    if invoke(true) then drawModes[methodName] = true; return true end
+    return false
+end
+
+local function callAddText(drawList, x, y, color, text)
+    if drawList ~= cachedDrawList then
+        cachedDrawList = drawList
+        drawModes = {}
+        drawMethods = {}
+        textCallMode = nil
+        rectFillMode = nil
+        textCallDiagnostic = {}
+    end
+    local method = drawMethods.AddText
+    if not method then
+        method = safeGet(drawList, "AddText")
+        if type(method) ~= "function" then return false end
+        drawMethods.AddText = method
+    end
+    local posMap = {x = x, y = y}
+    local posArray = {x, y}
+    local font
+    local fontSize = 16
+    local getFont = safeGet(ImGui, "GetFont")
+    if type(getFont) == "function" then
+        local ok, value = pcall(getFont)
+        if ok then font = value end
+    end
+    local getFontSize = safeGet(ImGui, "GetFontSize")
+    if type(getFontSize) == "function" then
+        local ok, value = pcall(getFontSize)
+        if ok and type(value) == "number" and value > 0 then fontSize = value end
+    end
+    local candidates = {
+        {name = "pos-table/color/text", args = {posMap, color, text}, n = 3},
+        {name = "pos-array/color/text", args = {posArray, color, text}, n = 3},
+        {name = "font/size/pos-table/color/text", args = {font, fontSize, posMap, color, text}, n = 5},
+        {name = "font/size/pos-array/color/text", args = {font, fontSize, posArray, color, text}, n = 5},
+        {name = "x/y/color/text", args = {x, y, color, text}, n = 4}
+    }
+    local function invoke(candidate, withSelf)
+        if withSelf then
+            return pcall(method, drawList, unpack(candidate.args, 1, candidate.n))
+        end
+        return pcall(method, unpack(candidate.args, 1, candidate.n))
+    end
+    if textCallMode then
+        local candidate = candidates[textCallMode.candidate]
+        if candidate and invoke(candidate, textCallMode.withSelf) then return true end
+        textCallMode = nil
+    end
+    for index, candidate in ipairs(candidates) do
+        for _, withSelf in ipairs({false, true}) do
+            local ok, err = invoke(candidate, withSelf)
+            if ok then
+                textCallMode = {candidate = index, withSelf = withSelf}
+                return true
+            end
+            textCallDiagnostic[#textCallDiagnostic + 1] = candidate.name ..
+                (withSelf and " + self: " or " + plain: ") .. tostring(err)
+        end
+    end
+    return false
+end
+
+local function getDrawListByGetter(name)
+    local getter = safeGet(ImGui, name)
+    if type(getter) ~= "function" then return nil end
+    local ok, dl = pcall(getter)
+    if ok and dl ~= nil then return dl end
+    ok, dl = pcall(getter, ImGui)
+    if ok and dl ~= nil then return dl end
+    return nil
+end
+
+local function acquireDrawList(px, py)
+    local sources = {"GetBackgroundDrawList", "GetWindowDrawList", "GetForegroundDrawList"}
+    for _, getter in ipairs(sources) do
+        local dl = getDrawListByGetter(getter)
+        if dl then
+            if callAddText(dl, px, py, HEAD_COLOR, "") then
+                drawListAvailable = true
+                if not sourceLogged then
+                    sourceLogged = true
+                    log("Draw list source: " .. getter)
+                end
+                return dl, getter
+            end
+        end
+    end
+    return nil, nil
+end
+
+local function pushClip(dl, x1, y1, x2, y2)
+    if callDraw(dl, "PushClipRect", x1, y1, x2, y2, true) then return true end
+    if callDraw(dl, "PushClipRect", {x = x1, y = y1}, {x = x2, y = y2}, true) then return true end
+    if callDraw(dl, "PushClipRect", x1, y1, x2, y2) then return true end
+    return false
+end
+
+local function callAddRectFilled(drawList, x1, y1, x2, y2, color)
+    if drawList ~= cachedDrawList then
+        cachedDrawList = drawList
+        drawModes = {}
+        drawMethods = {}
+        textCallMode = nil
+        rectFillMode = nil
+        textCallDiagnostic = {}
+    end
+    local method = drawMethods.AddRectFilled
+    if not method then
+        method = safeGet(drawList, "AddRectFilled")
+        if type(method) ~= "function" then return false end
+        drawMethods.AddRectFilled = method
+    end
+    local p1Map = {x = x1, y = y1}
+    local p2Map = {x = x2, y = y2}
+    local p1Arr = {x1, y1}
+    local p2Arr = {x2, y2}
+    local candidates = {
+        {args = {p1Map, p2Map, color}, n = 3},
+        {args = {p1Arr, p2Arr, color}, n = 3},
+        {args = {x1, y1, x2, y2, color}, n = 5},
+        {args = {p1Map, p2Map, color, 6.0}, n = 4},
+        {args = {p1Arr, p2Arr, color, 6.0}, n = 4},
+        {args = {x1, y1, x2, y2, color, 6.0}, n = 6},
+        {args = {p1Map, p2Map, color, 0}, n = 4},
+        {args = {p1Arr, p2Arr, color, 0}, n = 4},
+        {args = {x1, y1, x2, y2, color, 0}, n = 6}
+    }
+    local function invoke(candidate, withSelf)
+        if withSelf then
+            return pcall(method, drawList, unpack(candidate.args, 1, candidate.n))
+        end
+        return pcall(method, unpack(candidate.args, 1, candidate.n))
+    end
+    if rectFillMode then
+        local candidate = candidates[rectFillMode.candidate]
+        if candidate and invoke(candidate, rectFillMode.withSelf) then return true end
+        rectFillMode = nil
+    end
+    for index, candidate in ipairs(candidates) do
+        for _, withSelf in ipairs({false, true}) do
+            if invoke(candidate, withSelf) then
+                rectFillMode = {candidate = index, withSelf = withSelf}
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function RenderMatrixRain(deltaTime)
+    if not rainActive then return end
+    local ok, err = pcall(function()
+        if type(ImGui) ~= "table" and type(ImGui) ~= "userdata" then return end
+        local wx, wy = getPair("GetWindowPos")
+        local ww, wh = getPair("GetWindowSize")
+        wx = wx or CONFIG.WINDOW_X
+        wy = wy or CONFIG.WINDOW_Y
+        ww = ww or CONFIG.WINDOW_WIDTH
+        wh = wh or CONFIG.WINDOW_HEIGHT
+        local dl, source = acquireDrawList(wx, wy)
+        if not dl then return end
+        local clipped = false
+        if source ~= "GetWindowDrawList" then
+            clipped = pushClip(dl, wx, wy, wx + ww, wy + wh)
+        end
+        local bodyTop = wy + CONFIG.BODY_TOP
+        local ox = wx + CONFIG.SIDE_PAD
+        local oy = bodyTop + 2
+        local cw = ww - CONFIG.SIDE_PAD * 2
+        local ch = (wy + wh) - oy - CONFIG.BOTTOM_PAD
+        if cw < 80 or ch < 60 then
+            if clipped then callDraw(dl, "PopClipRect") end
+            return
+        end
+        if callAddRectFilled(dl, wx, bodyTop, wx + ww, wy + wh, BG_COLOR) then
+            rectDrawn = true
+        end
+        if cw ~= contentWidth or ch ~= contentHeight or #streams == 0 or SETTINGS.Density ~= lastDensity then
+            buildStreams(math.floor(cw + 0.5), math.floor(ch + 0.5))
+        end
+        local dt = getDeltaTime(deltaTime) * SETTINGS.Speed
+        local frac = math.min(SETTINGS.Opacity, 1.0)
+        local passes = math.max(1, math.min(3, math.ceil(SETTINGS.Opacity)))
+        for i = 1, #streams do
+            local stream = streams[i]
+            updateStream(stream, dt, ch)
+            for row = 0, stream.length - 1 do
+                local y = stream.y - row * CONFIG.LINE_HEIGHT
+                if y >= 0 and y <= ch - CONFIG.LINE_HEIGHT then
+                    local r, g, b, baseA
+                    if row == 0 then
+                        r, g, b, baseA = 190, 255, 205, 255
+                    elseif row <= 2 then
+                        r, g, b, baseA = 45, 255, 95, 220
+                    elseif row <= math.floor(stream.length * 0.55) then
+                        r, g, b, baseA = 0, 185, 65, 165
+                    else
+                        r, g, b, baseA = 0, 105, 38, 105
+                    end
+                    local color = glow(r, g, b, baseA * frac)
+                    local gx, gy = ox + stream.x, oy + y
+                    local glyph = stream.glyphs[row + 1]
+                    for p = 1, passes do
+                        callAddText(dl, gx, gy, color, glyph)
+                    end
+                end
+            end
+        end
+        if clipped then callDraw(dl, "PopClipRect") end
+    end)
+    if not ok and not errorReported then
+        errorReported = true
+        rainActive = false
+        log("Stopped: " .. tostring(err))
+    end
+end
+
+function MatrixRainReady()
+    return rainActive and drawListAvailable and rectDrawn
+end
+
+function PTHT_GUI(deltaTime)
     GUI_open = GUI_open == nil and true or GUI_open
     GUI_tab  = GUI_tab or "FARM"
+    if MatrixRainReady() then pcall(function() ImGui.SetNextWindowBgAlpha(0) end) end
     local ok = ImGui.Begin("\xef\x94\xa1 PTHT - MythicalFist Version 1.5 <Edition VIP> \xef\x94\xa1")
     if not ok then ImGui.End(); return end
+    RenderMatrixRain(deltaTime)
     local function commas(n)
         local s = tostring(math.floor(tonumber(n) or 0))
         local r = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
